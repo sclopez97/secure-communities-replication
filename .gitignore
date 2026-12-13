@@ -1,0 +1,23 @@
+# IPUMS microdata can't be redistributed (see README)
+data/usa_*.dta
+data/analysis_data.dta
+
+
+# big intermediate files that final_analysis.do rebuilds
+*.dta
+!data/secure_communities_state_year_2000_2020.dta
+
+# mac / stata clutter
+.DS_Store
+*.smcl
+
+# IPUMS codebook PDFs saved from the browser (their metadata has a personal
+# download link); data/ipums_codebook_usa_00004.txt has the same layout
+data/User Extract*.pdf
+
+# Word drafts of the write-up (the final text is in docs/index.html)
+*.docx
+
+# kept locally, not part of the public repo
+archive/
+presentation/

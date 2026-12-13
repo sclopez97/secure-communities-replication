@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Communities and the Employment of Non-Citizen Men | Santiago Campos Lopez</title>
+<meta name="description" content="A state-level difference-in-differences and synthetic control analysis of the Secure Communities rollout, 2005-2014 ACS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Work+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #1b3a5c;
+    --navy-light: #2c5580;
+    --orange: #e8790c;
+    --ink: #1d2430;
+    --muted: #5b6573;
+    --rule: #dfe3e8;
+    --panel: #f4f6f9;
+    --todo-bg: #fff6e8;
+    --todo-line: #e8790c;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 17px; }
+  body {
+    margin: 0;
+    font-family: "Work Sans", -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: #fff;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px; }
+
+  /* header */
+  header.hero {
+    border-top: 6px solid var(--navy);
+    padding: 56px 0 36px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .eyebrow {
+    font-family: "Archivo", sans-serif;
+    font-weight: 600;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--orange);
+    margin: 0 0 12px;
+  }
+  h1 {
+    font-family: "Archivo", sans-serif;
+    font-weight: 800;
+    font-size: 2.35rem;
+    line-height: 1.15;
+    color: var(--navy);
+    margin: 0 0 14px;
+  }
+  .subtitle { font-size: 1.12rem; color: var(--muted); margin: 0 0 22px; }
+  .byline { font-size: 0.92rem; color: var(--muted); }
+  .byline strong { color: var(--ink); font-weight: 600; }
+  .links { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .links a {
+    font-family: "Archivo", sans-serif;
+    font-weight: 600;
+    font-size: 0.85rem;
+    text-decoration: none;
+    color: var(--navy);
+    border: 1.5px solid var(--navy);
+    border-radius: 4px;
+    padding: 6px 14px;
+  }
+  .links a:hover { background: var(--navy); color: #fff; }
+
+  /* table of contents */
+  nav.toc { padding: 22px 0; border-bottom: 1px solid var(--rule); font-size: 0.92rem; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 40px; }
+  nav.toc a { color: var(--navy-light); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+
+  /* body */
+  section { padding: 36px 0 8px; }
+  h2 {
+    font-family: "Archivo", sans-serif;
+    font-weight: 700;
+    font-size: 1.5rem;
+    color: var(--navy);
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--orange);
+    display: inline-block;
+  }
+  h3 {
+    font-family: "Archivo", sans-serif;
+    font-weight: 600;
+    font-size: 1.12rem;
+    color: var(--navy);
+    margin: 28px 0 8px;
+  }
+  p { margin: 0 0 14px; }
+  a { color: var(--navy-light); }
+
+  /* key findings box */
+  .keybox {
+    background: var(--panel);
+    border-left: 5px solid var(--navy);
+    padding: 20px 24px;
+    margin: 8px 0 18px;
+  }
+  .keybox h3 { margin-top: 0; }
+
+  /* numbers row */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 18px 0 8px; }
+  .stat { border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; }
+  .stat .num {
+    font-family: "Archivo", sans-serif; font-weight: 700; font-size: 1.6rem; color: var(--navy);
+    line-height: 1.1;
+  }
+  .stat .lbl { font-size: 0.82rem; color: var(--muted); margin-top: 4px; }
+
+  /* figures */
+  figure { margin: 26px 0; }
+  figure img { width: 100%; height: auto; border: 1px solid var(--rule); display: block; }
+  figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 8px; }
+  figcaption strong { color: var(--ink); }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin: 14px 0 22px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  th { font-family: "Archivo", sans-serif; font-weight: 600; color: var(--navy); border-bottom: 2px solid var(--navy); }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th.n { text-align: right; }
+  tr.hl td { background: #fdf1e3; }
+  .tnote { font-size: 0.8rem; color: var(--muted); margin-top: -12px; }
+
+  /* code */
+  pre {
+    background: #12263d;
+    color: #e6edf5;
+    font-family: "JetBrains Mono", Menlo, monospace;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    padding: 16px 18px;
+    border-radius: 6px;
+    overflow-x: auto;
+  }
+  code { font-family: "JetBrains Mono", Menlo, monospace; font-size: 0.86em; }
+  p code, li code { background: var(--panel); padding: 1px 5px; border-radius: 3px; }
+
+  /* timeline for "how my thinking changed" */
+  .steps { list-style: none; padding: 0; margin: 8px 0 0; counter-reset: step; }
+  .steps > li { position: relative; padding: 0 0 6px 44px; counter-increment: step; }
+  .steps > li::before {
+    content: counter(step);
+    position: absolute; left: 0; top: 0;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--navy); color: #fff;
+    font-family: "Archivo", sans-serif; font-weight: 700; font-size: 0.85rem;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .steps > li h3 { margin-top: 2px; }
+
+  /* placeholders for Santiago's text: delete each .todo when it's written */
+  .todo {
+    background: var(--todo-bg);
+    border-left: 4px solid var(--todo-line);
+    padding: 12px 16px;
+    margin: 10px 0 16px;
+    font-size: 0.9rem;
+    color: #6a4a1c;
+  }
+  .todo::before {
+    content: "TO WRITE";
+    display: block;
+    font-family: "Archivo", sans-serif; font-weight: 700; font-size: 0.72rem;
+    letter-spacing: 0.1em; color: var(--orange); margin-bottom: 4px;
+  }
+  .todo ul { margin: 4px 0 0; padding-left: 18px; }
+
+  footer { margin-top: 48px; padding: 24px 0 48px; border-top: 1px solid var(--rule); font-size: 0.85rem; color: var(--muted); }
+  .refs p { padding-left: 2em; text-indent: -2em; font-size: 0.9rem; }
+
+  @media (max-width: 640px) {
+    html { font-size: 16px; }
+    h1 { font-size: 1.8rem; }
+    .stats { grid-template-columns: 1fr; }
+    nav.toc ol { columns: 1; }
+  }
+
+  /* PDF / print */
+  @page { size: Letter; margin: 0.7in 0.75in; }
+  @media print {
+    html { font-size: 11pt; }
+    header.hero { padding-top: 0; border-top: none; }
+    .links, nav.toc { display: none; }
+    section { padding-top: 18px; }
+    figure, table, .keybox, .stats, pre { break-inside: avoid; }
+    h2, h3 { break-after: avoid; }
+    a { color: var(--ink); text-decoration: none; }
+    pre { background: #f4f6f9; color: #1d2430; border: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Policy evaluation &middot; Immigration enforcement</p>
+    <h1>Secure Communities and the Employment of Non-Citizen Men</h1>
+    <p class="subtitle">
+      <!-- Santiago: one-line subtitle, e.g. what you did and with what data -->
+      A state-level replication of East et al. (2023) using staggered difference-in-differences and synthetic controls
+    </p>
+    <p class="byline"><strong>Santiago Campos Lopez</strong> &middot; Frank Batten School of Leadership and Public Policy, University of Virginia &middot; December 2026</p>
+    <div class="links">
+      <a href="https://github.com/sclopez97/secure-communities-replication">Code &amp; data on GitHub</a>
+      <a href="report.pdf">Download PDF</a>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="wrap">
+    <ol>
+      <li><a href="#summary">Summary</a></li>
+      <li><a href="#background">Background</a></li>
+      <li><a href="#data">Data and design</a></li>
+      <li><a href="#code">How the code works</a></li>
+      <li><a href="#results">Main results</a></li>
+      <li><a href="#process">How my thinking changed</a></li>
+      <li><a href="#takeaways">Takeaways and limits</a></li>
+      <li><a href="#reproduce">Reproduce this analysis</a></li>
+    </ol>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ============================================================ -->
+<section id="summary">
+  <h2>Summary</h2>
+
+  <div class="keybox">
+    <h3>Key findings</h3>
+    <ul>
+      <li><strong>Question:</strong> did Secure Communities, which turned every arrest into a possible immigration check, reduce employment among non-citizen men?</li>
+      <li><strong>Method:</strong> the program's staggered state-by-state rollout (2008&ndash;2012), ACS data from IPUMS, a Callaway and Sant&rsquo;Anna difference-in-differences design, and synthetic controls.</li>
+      <li><strong>Answer:</strong> no detectable effect at the state level. For likely-undocumented men the estimate is &minus;0.0 pp (SE 1.0), but the confidence interval (&minus;1.9 to +1.9 pp) is too wide to confirm or rule out East et al.&rsquo;s &minus;1.8 pp.</li>
+      <li><strong>Lesson:</strong> every promising result came from a weak comparison group, and when I had a stronger check, it moved back toward zero.</li>
+    </ul>
+  </div>
+
+  <!-- headline numbers: these come straight from output/results_did.csv -->
+  <div class="stats">
+    <div class="stat"><div class="num">&minus;0.0 pp</div><div class="lbl">Effect on employment of likely-undocumented men, with controls (SE 1.0). 95% CI [&minus;1.9, +1.9]; pre-trend test p = 0.63</div></div>
+    <div class="stat"><div class="num">&minus;1.8 pp</div><div class="lbl">East et al. (2023) estimate for low-educated foreign-born men. Inside my 95% confidence interval, so I can&rsquo;t rule it out</div></div>
+    <div class="stat"><div class="num">77%</div><div class="lbl">Share of the comparison group's non-citizen men who live in New Jersey</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="background">
+  <h2>Background</h2>
+
+  <h3>What Secure Communities was</h3>
+  <p>In 2008, Immigration and Customs Enforcement (ICE), part of the Department of Homeland Security (DHS), launched the “Secure Communities” program and opened its first site in Harris County, Texas. The program relied on existing FBI fingerprint-matching technology, so when local police booked someone, their fingerprints were automatically checked against DHS immigration databases. If there was a match, ICE could issue a detainer, keeping the person in jail until ICE could take custody. Secure Communities turned every arrest into a possible immigration check and required no action from local police. It also prevented local governments from opting out.</p>
+<p>Secure Communities rolled out in stages, starting with a few counties and spreading county by county and state by state, reaching every jurisdiction by January 2013. This staggered adoption allowed East et al. (2023) and my replication to study the program's effect on the employment of non-citizen men. Because states adopted the program in different years, I can compare states that already had it with states that did not yet have it.</p>
+
+  <!-- DRAFT from Claude for Santiago to rewrite in his own words -->
+  <h3>What East et al. (2023) found</h3>
+  <p>East et al. (2023) used the same rollout, but county by county, with ACS data. They found that Secure Communities lowered employment among low-educated foreign-born men by about 1.8 percentage points (SE 0.63), and that US-born men also lost work, which they read as a sign that the two groups are complements. My project asks whether that effect shows up with a simpler, state-level version of their design.</p>
+
+  <h3>Why it matters for workers</h3>
+  <p>This new immigration policy led to hundreds of thousands of removals, more than 380,000 between fiscal years 2009 and 2014 alone (Bernstein et al., 2022). Many of the people deported had no conviction or only minor offenses (Kohli et al., 2011). The concern is that if undocumented workers fear any police contact could mean deportation, they may work less, change jobs, or leave. This could affect the labor market for employers and coworkers in several ways, raising the question: is undocumented immigrant labor a substitute for, or a complement to, the domestic labor force? In other words, if undocumented workers pull back, do US-born workers step into those jobs (substitutes), or do they lose work too because their jobs depend on that labor (complements)?</p>
+
+  <h3>Why I care about this</h3>
+  <p>Before starting my Master’s Program at the Frank Batten School of Leadership and Public Policy, I worked for five years as an immigration paralegal. During those years (2020 to 2025), Secure Communities was ended in 2021 and brought back in 2025, while the fingerprint sharing behind it never stopped. Throughout, I saw the effects of harsh immigration policy on families as they were afraid of routine contact with police or employers. This led me to think: did that fear show up in employment numbers?</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="data">
+  <h2>Data and design</h2>
+
+  <h3>Data</h3>
+  <p>These data consist of American Community Survey (ACS) 1-year samples, from 2005 to 2011, extracted from IPUMS USA (Ruggles et al., 2025). The sample consists of men aged 20 to 64 living in households, excluding group quarters such as prisons and dorms. The outcome is a binary variable for whether someone was employed in the week before the survey. It contains 468,460 non-citizen men (83.5% employed). Of these, 179,219 are likely undocumented (defined below) (87.9% employed).</p>
+<p>The ACS does not ask about legal status, so I used a proxy: non-citizen men born in Mexico or Central America who arrived in 1982 or later and have a high school education or less. This roughly follows East et al.’s design. This proxy likely misses some undocumented people and includes some legal residents.</p>
+
+  <table>
+    <thead><tr><th>Sample</th><th class="n">Person-records</th><th class="n">Employment rate</th></tr></thead>
+    <tbody>
+      <tr><td>Non-citizen men 20&ndash;64, households, 2005&ndash;2011</td><td class="n">468,460</td><td class="n">83.5%</td></tr>
+      <tr><td>Likely undocumented: non-citizen, born in Mexico or Central America, arrived 1982+, HS or less</td><td class="n">179,219</td><td class="n">87.9%</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Rollout and comparison states</h3>
+  <p>I used the Urban Institute's state policy data (Bernstein et al., 2022), which was coded by the year Secure Communities first started in each state. Five states started in 2008, 10 in 2009, 20 in 2010 and 8 in 2011, for 43 treated states, and the final 8 states started in 2012 (AK, DC, ME, MN, NH, NJ, ND, VT). This group is the comparison group: these states did not get the program until 2012, so they are still untreated through 2011, which is why my sample ends in 2011. After 2011, every state has the program, so there is no comparison group left for a Difference-in-Differences (DiD) design.</p>
+  <table>
+    <thead><tr><th>First year active in the state</th><th class="n">States</th><th>Role in the analysis</th></tr></thead>
+    <tbody>
+      <tr><td>2008</td><td class="n">5</td><td>Treated (AZ, MA, NC, PA, TX)</td></tr>
+      <tr><td>2009</td><td class="n">10</td><td>Treated</td></tr>
+      <tr><td>2010</td><td class="n">20</td><td>Treated</td></tr>
+      <tr><td>2011</td><td class="n">8</td><td>Treated (comparison until 2011 when using not-yet-treated states)</td></tr>
+      <tr><td>2012</td><td class="n">8</td><td>Comparison: AK, DC, ME, MN, NH, NJ, ND, VT</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Design</h3>
+  <p>A Difference-in-Differences design compares how employment changes in states after they adopt the program with changes in states that have not yet adopted it. I used the Callaway and Sant’Anna (2021) estimator, not a standard two-way fixed effects regression. That standard regression adds state fixed effects (each state’s usual employment level) and year fixed effects (shocks that hit every state in the same year). With staggered timing, the basic regression can compare late adopters against states that were treated earlier, which can bias the estimate. I ran it with csdid, the Stata command for this estimator. It compares each newly treated state only with states that have not been treated yet, never with states that already had the program. Standard errors are clustered by state. A simple way to think of the design is testing a new teaching method at each school at different times; you compare each school to the ones still waiting, not ones that have adopted the program already (which could raise or lower outcomes).</p>
+<p>For a DiD design to hold up, the two groups need to have been trending the same way before the policy adoption. This is known as the parallel trends assumption. The event study plots this test and checks whether the two groups were moving together before the program started.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="code">
+  <h2>How the code works</h2>
+  <p>The code runs on two separate Stata do-files. Anyone with the IPUMS extract can reproduce every number and figure. Please check the “Reproduce this analysis” section at the end for more details.</p>
+<p>The final_analysis.do is the main study design and works the following way:</p>
+
+  <table>
+    <thead><tr><th>File</th><th>Step</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="7"><code>final_analysis.do</code></td><td>1</td><td>Keep men 20 to 64 in households for 2005 to 2011, build the employment, citizenship, education and likely-undocumented variables, and merge in each state's start year.</td></tr>
+      <tr><td>2</td><td><code>csdid</code> on all non-citizen men (produces Fig. 1).</td></tr>
+      <tr><td>3</td><td>Compare the non-citizen to citizen gap. This should remove shocks that hit everyone in a state, like the Great Recession (2007–2009).</td></tr>
+      <tr><td>4</td><td>Rerun without New Jersey, since it makes up 77% of the non-citizen men in the comparison group.</td></tr>
+      <tr><td>5</td><td>The headline estimate, run with and without controls; the version with controls gives Fig. 2.</td></tr>
+      <tr><td>6</td><td>Build a "twin" NJ from other states, plus placebo tests, giving Fig. 3.</td></tr>
+      <tr><td>7</td><td>Collects every estimate in one place.</td></tr>
+      <tr><td rowspan="3"><code>robustness.do</code></td><td>A</td><td>Employment by sector</td></tr>
+      <tr><td>B</td><td>US-born men by education (spillovers)</td></tr>
+      <tr><td>C</td><td>Synthetic controls for Texas, California and Illinois (Figure 4)</td></tr>
+    </tbody>
+  </table>
+  <p>The remaining code (robustness.do) is more of an appendix. This code splits the sample by job sector, checks the effects on US-born men (the substitute vs complement question), and creates synthetic controls for TX, CA and IL.</p>
+
+  <p class="tnote">The core estimate, from <code>final_analysis.do</code>:</p>
+<pre>csdid employed [iw = perwt], time(year) gvar(gvar) notyet ///
+    cluster(statefip) rseed(12345)
+estat simple                 // overall effect
+estat event                  // effect by years since rollout
+test Tm6 Tm5 Tm4 Tm3 Tm2     // pre-trends jointly zero?</pre>
+  <p>This tells Stata the outcome, the state, the year, and when each state was treated, and to compare only against states not yet treated. To avoid typing this line a dozen times, I wrote a small helper program, runcs, that runs csdid, saves the overall effect, the event study and the pre-trend test, and adds a row to the results table.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="results">
+  <h2>Main results</h2>
+
+  <figure>
+    <img src="figures/fig1_event_noncit.png" alt="Event study: effect of Secure Communities on employment of non-citizen men, by years since rollout">
+    <figcaption><strong>Figure 1.</strong> All non-citizen men. Callaway&ndash;Sant'Anna event study, compared with the 8 states without the program through 2011. 95% simultaneous bands, clustered by state.</figcaption>
+  </figure>
+  <p>After cleaning and merging the data, I found the following. For all non-citizen men, employment rose 0.3 percentage points (pp), with a standard error (SE) of 0.8. That is a small, positive effect, and nowhere near statistically significant. In addition, the pre-trend test fails (p = 0.012). Treated and comparison states were already drifting apart before the program started. Figure 1, the event study, shows that the dots to the left of the vertical line (the policy adoption date) don’t run along the zero line, indicating large differences before the policy. This means this estimate cannot be fully trusted.</p>
+
+  <figure>
+    <img src="figures/fig2_event_undoc.png" alt="Event study for likely-undocumented men">
+    <figcaption><strong>Figure 2.</strong> Likely-undocumented men (non-citizen, born in Mexico or Central America, arrived 1982+, HS or less). Not-yet-treated comparison states, with controls for age, education, years in the US and birthplace.</figcaption>
+  </figure>
+  <p>Next, I looked at likely-undocumented men, the group that should be hit hardest (Fig. 2). With controls for age, education, arrival year and Mexican birth, the estimate is −0.0 percentage points (SE 1.0), and this time the pre-trend test passes (p = 0.63). The 95% confidence interval runs from about −1.9 to +1.9 percentage points, so it includes both zero and East et al.’s −1.8. In other words, this estimate is too noisy to confirm or rule out their result.</p>
+
+  <h3>All main estimates</h3>
+  <p>The results table collects all 12 estimates. The pattern is clear: none are statistically significant at the 5% level, and the signs bounce around zero, from −1.7 to +0.9 percentage points depending on the comparison group and sample.</p>
+  <table>
+    <thead>
+      <tr><th>Specification</th><th class="n">Effect (pp)</th><th class="n">SE</th><th class="n">95% CI</th><th class="n">Pre-trend p</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Non-citizen men, never-treated states</td><td class="n">+0.3</td><td class="n">0.8</td><td class="n">[&minus;1.2, +1.8]</td><td class="n">0.01</td></tr>
+      <tr><td>Non-citizen men, not-yet-treated states</td><td class="n">&minus;0.1</td><td class="n">0.7</td><td class="n">[&minus;1.4, +1.2]</td><td class="n">0.10</td></tr>
+      <tr><td>Triple diff vs all citizen men, never-treated</td><td class="n">+0.9</td><td class="n">0.7</td><td class="n">[&minus;0.4, +2.2]</td><td class="n">0.09</td></tr>
+      <tr><td>Triple diff vs all citizen men, not-yet-treated</td><td class="n">+0.3</td><td class="n">0.5</td><td class="n">[&minus;0.6, +1.3]</td><td class="n">0.01</td></tr>
+      <tr><td>Triple diff vs US-born men with HS or less, not-yet-treated</td><td class="n">+0.0</td><td class="n">0.5</td><td class="n">[&minus;0.9, +0.9]</td><td class="n">&lt;0.01</td></tr>
+      <tr><td>Non-citizen men, not-yet-treated, without NJ</td><td class="n">&minus;1.1</td><td class="n">0.7</td><td class="n">[&minus;2.5, +0.3]</td><td class="n">0.11</td></tr>
+      <tr><td>Triple diff vs US-born HS or less, without NJ</td><td class="n">&minus;0.1</td><td class="n">0.8</td><td class="n">[&minus;1.7, +1.5]</td><td class="n">0.45</td></tr>
+      <tr><td>Triple diff vs all citizen men, without NJ</td><td class="n">&minus;0.1</td><td class="n">0.9</td><td class="n">[&minus;1.9, +1.6]</td><td class="n">0.24</td></tr>
+      <tr class="hl"><td>Likely undocumented, no controls</td><td class="n">+0.3</td><td class="n">0.9</td><td class="n">[&minus;1.5, +2.0]</td><td class="n">0.55</td></tr>
+      <tr class="hl"><td>Likely undocumented, with controls</td><td class="n">&minus;0.0</td><td class="n">1.0</td><td class="n">[&minus;1.9, +1.9]</td><td class="n">0.63</td></tr>
+      <tr><td>Likely undocumented, no controls, without NJ</td><td class="n">&minus;0.5</td><td class="n">1.2</td><td class="n">[&minus;2.8, +1.9]</td><td class="n">0.56</td></tr>
+      <tr><td>Likely undocumented, with controls, without NJ</td><td class="n">&minus;1.7</td><td class="n">1.0</td><td class="n">[&minus;3.6, +0.3]</td><td class="n">0.32</td></tr>
+    </tbody>
+  </table>
+  <p class="tnote">Effects are in percentage points of the share employed. Pre-trend p tests whether all pre-rollout years are jointly zero; higher is better. Source: <code>output/results_did.csv</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="process">
+  <h2>How my thinking changed</h2>
+  <p>The first estimate looked like a clean null, but the pre-trend test said I couldn't trust it. Everything below is my attempt to find out why.</p>
+
+  <ol class="steps">
+    <li>
+      <h3>The first estimate failed its pre-trend test</h3>
+      <p>I began with the main estimate’s pre-trend test, which gives a p-value of 0.012, significant at the 5% level. This made me think that something other than the program is moving treated states. I then decided to take several approaches and look at the data in different ways.</p>
+    </li>
+    <li>
+      <h3>Comparing within the same state</h3>
+      <p>My thought: anything that hits a whole state (like the recession) hits citizens too, so compare the non-citizen and citizen gap. The result shows a +0.9pp difference (SE 0.7), with a pre-trend p-value of 0.09. This was a better comparison, but it wasn't clean.</p>
+    </li>
+    <li>
+      <h3>The New Jersey problem</h3>
+      <p>Looking at the data, I found that NJ accounts for 77% of the comparison group's non-citizens, so the 8 control states are really NJ plus a few of the others. When I dropped NJ, I got −1.1pp (SE 0.7), which almost looks like an effect! But on closer inspection, I realized US-born men with HS or less fall just as much, so the gap is −0.1pp (SE 0.8). That points to the recession, not the program, pulling both groups down at the same time.</p>
+    </li>
+    <li>
+      <h3>Narrowing to the men most exposed</h3>
+      <p>My next idea was to use a sharper group because non-citizens include many legal residents, so I narrowed it to likely undocumented men. The result was similar to the main estimate: +0.3pp (SE 0.9), with clean pre-trends (p = 0.55). Adding controls for age, education, arrival year and Mexican birth gives −0.0pp (SE 1.0), with pre-trend p = 0.63. This is my headline estimate.</p>
+    </li>
+    <li>
+      <h3>A synthetic New Jersey</h3>
+      <figure>
+        <img src="figures/fig3b_synth_nj_gap.png" alt="New Jersey minus synthetic New Jersey, with placebo gaps for donor states">
+        <figcaption><strong>Figure 3.</strong> Non-citizen men's employment, New Jersey minus a synthetic New Jersey (Florida 51%, South Carolina 43%, Maryland 7%) matched on 2005&ndash;2007. Gray lines: each donor state run as a placebo.</figcaption>
+      </figure>
+      <p>In this next iteration, I created a synthetic New Jersey as a control (Fig. 3; Abadie et al., 2010). Because NJ dominates, I tried instead to create a “twin” that would predict what NJ would’ve looked like if it had gotten the Secure Communities program as early as its donor states did. So I built this synthetic using the following make-up: FL 51%, SC 43%, MD 7%. NJ pulls +5.4pp ahead in 2008, before any donor state even had the program, so the gap can't be the program. The placebo ranked 17th out of 24 (p = 0.71), meaning that when I reran the test pretending each of the other 23 states was the treated one, 16 of them showed a bigger gap than NJ. NJ’s gap is not unusual, so this is not evidence of a program effect. In addition, there are only 3 pre-years (2005–2007), so the fit rests on very little data.</p>
+    </li>
+    <li>
+      <h3>Flipping it: synthetic Texas, California and Illinois</h3>
+      <figure>
+        <img src="figures/fig4_synth_tx_ca_il.png" alt="Texas, California and Illinois vs synthetic twins built from late adopters">
+        <figcaption><strong>Figure 4.</strong> Likely-undocumented men's employment in three large early adopters vs synthetic twins built from states without the program through 2010.</figcaption>
+      </figure>
+      <p>Since NJ was a poor twin, I flipped the approach and built synthetics for three big early adopters, Texas, California and Illinois, using the 8 states that adopted in 2011 or 2012 (AL, CO, IN, MN, NJ, NY, WA, WI) as donors (Fig. 4). None of them shows a clear effect. Texas is −0.2pp (placebo p = 0.22), California −0.1pp (p = 0.67) and Illinois −1.9pp (p = 0.11). Illinois looks the most like East et al., but with only 8 donors, 0.11 (1 out of 9) is the smallest p-value this test can give, so it can never reach 5%. As a last check, I moved Texas’s and California’s start dates one year earlier, before the program existed there (a placebo in time). Their fake gaps were −2.5 and −2.7pp, bigger than the real ones, which tells me these synthetics pick up noise as large as the effect I’m looking for.</p>
+    </li>
+    <li>
+      <h3>Sectors and spillovers</h3>
+      <p>My last test was to look at different sectors and see if there are effects. I ran ten tests and found agriculture −2.8pp (SE 1.0), but only without NJ. With ten tests, I’d expect about one to come up significant at the 5% level by chance, so this is likely a false positive. I also went back to the substitute or complement question by looking at US-born men. Their employment dips 0.5 to 1.0pp, in the same direction East et al. read as complementarity (when undocumented workers pull back, US-born workers lose work too). But half of these estimates fail the pre-trend test. The cleanest is college-educated men without NJ (−0.9pp, SE 0.4), and without a first drop among undocumented men, the recession is still the more likely explanation.</p>
+    </li>
+  </ol>
+
+  <h3>What this taught me</h3>
+  <p>This path taught me how fragile a single estimate can be. Every promising result came from a weak comparison group, and when I had a stronger check, it moved back toward zero. It also taught me about the danger of p-hacking or data mining, which is the idea of running countless tests to find a significant result. Without the pre-trend tests and placebo checks I would’ve fallen for that.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="takeaways">
+  <h2>Takeaways and limits</h2>
+  <h3>What I conclude</h3>
+  <p>I find no detectable effect at the state level. Possible reasons: the state is a blunt unit compared with counties, my likely-undocumented group is still a noisy proxy for legal status, there are only 8 comparison states and NJ dominates them, and the Great Recession overlaps the rollout. The biggest limit is precision: my headline confidence interval runs from about −1.9 to +1.9pp, which includes both zero and East et al.’s −1.8pp. I also ran many tests, so one or two significant results were expected by chance. So this is not evidence that Secure Communities had no effect on employment. It shows that state-level data are too coarse and too noisy to detect an effect of the size East et al. found with county-level timing.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="reproduce">
+  <h2>Reproduce this analysis</h2>
+  <p>All code is on <a href="https://github.com/sclopez97/secure-communities-replication">GitHub</a>. The ACS microdata cannot be redistributed under IPUMS terms, so the repository explains how to request the same extract from IPUMS USA. The Urban Institute rollout data are included.</p>
+  <ol>
+    <li>Request the IPUMS USA extract listed in the repository README and save it in <code>data/</code>.</li>
+    <li>Run <code>final_analysis.do</code>, then <code>robustness.do</code> (Stata 17+; installs <code>csdid</code>, <code>drdid</code> and <code>synth</code>).</li>
+    <li>Figures and results tables are written to <code>output/</code>.</li>
+  </ol>
+
+  <div class="refs">
+    <h3>References</h3>
+    <p>Abadie, A., Diamond, A., &amp; Hainmueller, J. (2010). Synthetic control methods for comparative case studies: Estimating the effect of California&rsquo;s tobacco control program. <em>Journal of the American Statistical Association, 105</em>(490), 493&ndash;505. <a href="https://doi.org/10.1198/jasa.2009.ap08746">https://doi.org/10.1198/jasa.2009.ap08746</a></p>
+    <p>Bernstein, H., Echave, P., Koball, H., Stinson, J., &amp; Martinez, S. (2022). <em>State immigration policy resource</em> [Data set]. Urban Institute. <a href="https://www.urban.org/data-tools/state-immigration-policy-resource">https://www.urban.org/data-tools/state-immigration-policy-resource</a></p>
+    <p>Callaway, B., &amp; Sant&rsquo;Anna, P. H. C. (2021). Difference-in-differences with multiple time periods. <em>Journal of Econometrics, 225</em>(2), 200&ndash;230. <a href="https://doi.org/10.1016/j.jeconom.2020.12.001">https://doi.org/10.1016/j.jeconom.2020.12.001</a></p>
+    <p>East, C. N., Hines, A. L., Luck, P., Mansour, H., &amp; Vel&aacute;squez, A. (2023). The labor market effects of immigration enforcement. <em>Journal of Labor Economics, 41</em>(4), 957&ndash;996. <a href="https://doi.org/10.1086/721152">https://doi.org/10.1086/721152</a></p>
+    <p>Kohli, A., Markowitz, P. L., &amp; Chavez, L. (2011). <em>Secure Communities by the numbers: An analysis of demographics and due process</em>. Chief Justice Earl Warren Institute on Law and Social Policy, University of California, Berkeley, School of Law.</p>
+    <p>Ruggles, S., Flood, S., Sobek, M., Backman, D., Cooper, G., Rivera Drew, J. A., Richards, S., Rodgers, R., Schroeder, J., &amp; Williams, K. C. W. (2025). <em>IPUMS USA: Version 16.0</em> [Data set]. IPUMS. <a href="https://doi.org/10.18128/D010.V16.0">https://doi.org/10.18128/D010.V16.0</a></p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    Santiago Campos Lopez &middot; Final project for 7220: Advanced Topics in Impact Evaluation &middot; December 2026.
+    Figures are the original Stata graph exports from the project's do-files.
+  </div>
+</footer>
+
+</body>
+</html>

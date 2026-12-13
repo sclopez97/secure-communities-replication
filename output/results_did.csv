@@ -1,0 +1,13 @@
+name,label,ctrl,nctrl,nobs,att,se,pretrend_p,ci_low,ci_high
+noncit_never,"Non-citizen men, never-treated states",nevertreated,8,468460,.0027867465,.0075219693,.011901474,-.011956314,.017529806
+noncit_notyet,"Non-citizen men, not-yet-treated states",notyet,8,468460,-.00059551059,.0066287704,.097834177,-.0135879,.012396879
+gap_cit_never,"Gap vs all citizen men, never-treated",nevertreated,8,357,.0088211838,.0067515522,.093959488,-.0044118585,.022054227
+gap_cit_notyet,"Gap vs all citizen men, not-yet-treated",notyet,8,357,.0032980149,.0048925006,.012114141,-.0062912861,.012887316
+gap_usbhs_notyet,"Gap vs US-born HS or less, not-yet-treated",notyet,8,357,.000064185864,.0045006946,.000018438732,-.0087571759,.0088855475
+noncit_notyet_noNJ,"Non-citizen men, not-yet-treated, no NJ",notyet,7,449435,-.011361176,.0071989093,.11012332,-.025471039,.0027486861
+gap_usbhs_never_noNJ,"Gap vs US-born HS or less, never-treated, no NJ",nevertreated,7,350,-.0010910678,.0083376635,.4520824,-.017432889,.015250753
+gap_cit_never_noNJ,"Gap vs all citizen men, never-treated, no NJ",nevertreated,7,350,-.0014831553,.0088748792,.23978105,-.018877918,.015911607
+proxy_notyet,"Likely undocumented, not-yet, no controls",notyet,8,179219,.0028886679,.0089060226,.54984468,-.014567137,.020344472
+proxy_cov,"Likely undocumented, not-yet, with controls",notyet,8,179219,-.00027912442,.0097041978,.63477969,-.019299353,.018741103
+proxy_notyet_noNJ,"Likely undocumented, not-yet, no controls, no NJ",notyet,7,175622,-.0048393053,.011977712,.56321311,-.02831562,.018637009
+proxy_cov_noNJ,"Likely undocumented, not-yet, with controls, no NJ",notyet,7,175622,-.016530341,.0099100275,.31626821,-.035953995,.0028933133

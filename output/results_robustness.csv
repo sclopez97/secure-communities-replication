@@ -1,0 +1,27 @@
+name,label,ctrl,nctrl,nobs,att,se,pretrend_p
+sec_constr,"Sector: construction, likely undoc., with controls",notyet,8,179219,.0057998747,.011191206,.79988283
+sec_agri,"Sector: agriculture, likely undoc., with controls",notyet,8,179219,-.0033541212,.011272766,.51491928
+sec_manuf,"Sector: manufacturing, likely undoc., with controls",notyet,8,179219,.0036075348,.0058969497,.10726447
+sec_food,"Sector: accommodation & food service, likely undoc., with controls",notyet,8,179219,-.012682556,.010933899,.17611387
+sec_self,"Sector: self-employed, likely undoc., with controls",notyet,8,179219,.0020029927,.0053778486,.28315532
+sec_constr_noNJ,"Sector: construction, likely undoc., with controls, no NJ",notyet,7,175622,.00037762857,.015809435,.50032747
+sec_agri_noNJ,"Sector: agriculture, likely undoc., with controls, no NJ",notyet,7,175622,-.027516808,.010359364,.56655288
+sec_manuf_noNJ,"Sector: manufacturing, likely undoc., with controls, no NJ",notyet,7,175622,.014232724,.011166143,.38685077
+sec_food_noNJ,"Sector: accommodation & food service, likely undoc., with controls, no",notyet,7,175622,-.020635506,.01196652,.03593874
+sec_self_noNJ,"Sector: self-employed, likely undoc., with controls, no NJ",notyet,7,175622,.0019694483,.0078579308,.32316408
+usb1_employed,US-born HS-: employed,notyet,8,357,-.0051706736,.005612283,.00292967
+usb1_s_constr,US-born HS-: construction,notyet,8,357,-.0041685174,.0036946973,.29296842
+usb1_s_agri,US-born HS-: agriculture,notyet,8,357,-.0011284966,.00097457936,.50788099
+usb1_s_food,US-born HS-: food service,notyet,8,357,.00084172079,.0012764081,.063740052
+usb1_employed_noNJ,"US-born HS-: employed, no NJ",notyet,7,350,-.010110637,.0055385916,.0026039034
+usb1_s_constr_noNJ,"US-born HS-: construction, no NJ",notyet,7,350,-.004587729,.0050882949,.16757898
+usb1_s_agri_noNJ,"US-born HS-: agriculture, no NJ",notyet,7,350,-.0018265179,.001070281,.68682784
+usb1_s_food_noNJ,"US-born HS-: food service, no NJ",notyet,7,350,.0010371883,.0016546694,.053475726
+usb2_employed,US-born college+: employed,notyet,8,357,-.00474793,.0043833507,.12670302
+usb2_s_constr,US-born college+: construction,notyet,8,357,-.0014401567,.001980837,.28142667
+usb2_s_agri,US-born college+: agriculture,notyet,8,357,-.0005133326,.00056725636,.5363428
+usb2_s_food,US-born college+: food service,notyet,8,357,-.00031613026,.00099602935,.63692665
+usb2_employed_noNJ,"US-born college+: employed, no NJ",notyet,7,350,-.0085680271,.003842592,.15110084
+usb2_s_constr_noNJ,"US-born college+: construction, no NJ",notyet,7,350,-.00030427106,.0019592347,.43772775
+usb2_s_agri_noNJ,"US-born college+: agriculture, no NJ",notyet,7,350,-.0011549077,.00034673495,.33630165
+usb2_s_food_noNJ,"US-born college+: food service, no NJ",notyet,7,350,-.00072925643,.0011319205,.47695607

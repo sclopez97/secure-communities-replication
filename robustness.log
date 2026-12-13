@@ -1,0 +1,2585 @@
+------------------------------------------------------------------------------------------------------------------
+      name:  <unnamed>
+       log:  /Users/santiagocampos-lopez/Desktop/RMDA III/Final Project/robustness.log
+  log type:  text
+ opened on:  12 Dec 2026, 15:50:17
+
+. 
+. foreach p in drdid csdid synth {
+  2.         capture which `p'
+  3.         if _rc ssc install `p', all
+  4. }
+
+. 
+. global seed 12345
+
+. 
+. * 0. Setup
+. capture program drop runcs
+
+. program define runcs
+  1.         syntax varlist(min=1) [iw/] , ctrl(string) name(string) label(string) ///
+>                 [panel]
+  2.         gettoken y xs : varlist
+  3.         if "`panel'" != "" local iv "ivar(statefip)"
+  4.         local nobs = _N
+  5.         display _newline "***** `label' *****"
+  6.         csdid `y' `xs' [iw = `exp'], `iv' time(year) gvar(gvar) `ctrl' ///
+>                 cluster(statefip) rseed($seed)
+  7.         estat simple
+  8.         matrix T = r(table)
+  9.         local b  = T[1,1]
+ 10.         local se = T[2,1]
+ 11.         estat event, post saving("output/event_`name'.dta", replace)
+ 12.         test Tm6 Tm5 Tm4 Tm3 Tm2
+ 13.         local p = r(p)
+ 14.         quietly tab statefip if gvar == 0
+ 15.         local nctrl = r(r)
+ 16.         post res ("`name'") ("`label'") ("`ctrl'") (`nctrl') (`nobs') ///
+>                 (`b') (`se') (`p')
+ 17. end
+
+. 
+. postfile res str20 name str70 label str15 ctrl nctrl nobs ///
+>         att se pretrend_p using "output/results_robustness.dta", replace
+
+. 
+. * A. Which sectors? (descriptive)
+. 
+. * Splitting employment into sectors. I can't just look at workers in each sector, because whether you work at al
+> l is the outcome. So each sector is
+. * its own outcome: "employed in construction" out of ALL the men in the sample, working or not. Same for agricul
+> ture, manufacturing, food service
+. * and self-employment
+. 
+. use year statefip gq perwt sex age bpl yrimmig citizen educd empstat ///
+>         classwkr indnaics using "data/usa_00004.dta" ///
+>         if sex == 1 & inrange(age, 20, 64) & inrange(year, 2005, 2011), clear
+
+. keep if inlist(gq, 1, 2, 5)
+(242,293 observations deleted)
+
+. 
+. gen employed = (empstat == 1) if inlist(empstat, 1, 2, 3)
+
+. gen nohs     = inrange(educd, 2, 61)
+
+. gen proxy    = citizen == 3 & inlist(bpl, 200, 210) & yrimmig >= 1982 ///
+>         & inrange(educd, 2, 64)
+
+. gen noncitizen = (citizen == 3)
+
+. keep if noncitizen
+(5,306,866 observations deleted)
+
+. 
+. * NAICS sector = first 2 digits of indnaics (31-33 is manufacturing). indnaics is filled in for people who worke
+> d in the last 5 years even if they aren't working now, so it only counts if they're employed.
+. gen naics2 = substr(indnaics, 1, 2)
+
+. gen s_constr = employed & naics2 == "23"
+
+. gen s_agri   = employed & naics2 == "11"
+
+. gen s_manuf  = employed & inlist(naics2, "31", "32", "33")
+
+. gen s_food   = employed & naics2 == "72"
+
+. gen s_self   = employed & classwkr == 1
+
+. 
+. merge m:1 statefip year using "data/secure_communities_state_year_2000_2020.dta", ///
+>         keep(match) nogenerate
+(variable statefip was byte, now long to accommodate using data's values)
+(variable year was int, now long to accommodate using data's values)
+
+    Result                      Number of obs
+    -----------------------------------------
+    Not matched                             0
+    Matched                           468,460  
+    -----------------------------------------
+
+. gen gvar = sc_first_year
+
+. replace gvar = 0 if sc_first_year > 2011
+(24,704 real changes made)
+
+. 
+. * sector shares for the two groups
+. summarize employed s_* [aw = perwt] if proxy
+
+    Variable |     Obs      Weight        Mean   Std. dev.       Min        Max
+-------------+-----------------------------------------------------------------
+    employed | 179,219    27282164    .8788362   .3263184          0          1
+    s_constr | 179,219    27282164    .2848217   .4513307          0          1
+      s_agri | 179,219    27282164     .062981   .2429295          0          1
+     s_manuf | 179,219    27282164    .1135137   .3172206          0          1
+      s_food | 179,219    27282164    .1142654   .3181342          0          1
+-------------+-----------------------------------------------------------------
+      s_self | 179,219    27282164    .0678353   .2514637          0          1
+
+. summarize employed s_* [aw = perwt]
+
+    Variable |     Obs      Weight        Mean   Std. dev.       Min        Max
+-------------+-----------------------------------------------------------------
+    employed | 468,460    64369209    .8350864   .3711029          0          1
+    s_constr | 468,460    64369209    .1829518   .3866274          0          1
+      s_agri | 468,460    64369209     .033727   .1805257          0          1
+     s_manuf | 468,460    64369209    .1117218   .3150242          0          1
+      s_food | 468,460    64369209    .0930258   .2904689          0          1
+-------------+-----------------------------------------------------------------
+      s_self | 468,460    64369209    .0829229    .275766          0          1
+
+. 
+. * likely-undocumented men, with the same controls as section 5 of final_analysis.do
+. keep if proxy
+(289,241 observations deleted)
+
+. gen age_c  = age - 35
+
+. gen age_c2 = age_c^2
+
+. gen yrs_us = year - yrimmig
+
+. gen recent = (yrs_us <= 5)
+
+. gen mid    = inrange(yrs_us, 6, 15)
+
+. gen mexico = (bpl == 200)
+
+. local X age_c age_c2 nohs recent mid mexico
+
+. 
+. local Lconstr "construction"
+
+. local Lagri   "agriculture"
+
+. local Lmanuf  "manufacturing"
+
+. local Lfood   "accommodation & food service"
+
+. local Lself   "self-employed"
+
+. 
+. foreach s in constr agri manuf food self {
+  2.         runcs s_`s' `X' [iw = perwt], ctrl(notyet) name(sec_`s') ///
+>                 label("Sector: `L`s'', likely undoc., with controls")
+  3. }
+
+***** Sector: construction, likely undoc., with controls *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00118158    .0140555        5877        6636       17246       19486 
+      2008        2006          -2    .0100655   .00693475        6456        6636       19004       19486 
+      2008        2007          -1           0           .        6636        6636       19486       19486 
+      2008        2008           0    .0211538    .0178791        6382        6636       18561       19486 
+      2008        2009           1   .00797494    .0342866        6640        6636        6213        5878 
+      2008        2010           2   -.0163927    .0330648        6889        6636        3475        3068 
+      2008        2011           3     .017585    .0425072        6796        6636         683         650 
+      2009        2005          -4    .0093226    .0169633       12018       12839        5228        5722 
+      2009        2006          -3    .0190378     .021568       13212       12839        5792        5722 
+      2009        2007          -2   .00487644    .0113627       13608       12839        5878        5722 
+      2009        2008          -1           0           .       12839       12839        5722        5722 
+      2009        2009           0  -.00694081     .014178       13326       12839        6213        5722 
+      2009        2010           1   -.0194568    .0224738       13891       12839        3475        2983 
+      2009        2011           2    .0400925    .0226934       13674       12839         683         664 
+      2010        2005          -5    .0312103    .0441488        2526        2877        2702        3336 
+      2010        2006          -4    .0497795    .0494841        2722        2877        3070        3336 
+      2010        2007          -3   .00896708    .0291809        2810        2877        3068        3336 
+      2010        2008          -2  -.00760224    .0247935        2739        2877        2983        3336 
+      2010        2009          -1           0           .        2877        2877        3336        3336 
+      2010        2010           0   -.0157793         .02        2876        2877        3475        3336 
+      2010        2011           1   .00293811     .037855        2676        2877         683         746 
+      2011        2005          -6  -.00454049    .0449133        2141        2693         561         782 
+      2011        2006          -5   -.0072169    .0358661        2407        2693         663         782 
+      2011        2007          -4   -.0105887    .0337779        2418        2693         650         782 
+      2011        2008          -3   -.0104972    .0558635        2319        2693         664         782 
+      2011        2009          -2    .0121646    .0239973        2590        2693         746         782 
+      2011        2010          -1           0           .        2693        2693         782         782 
+      2011        2011           0    .0304153    .0306588        2432        2693         683         782 
+P-value for pre-test of parallel trends assumption:  0.00032
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00579987    .0111912   .00579987    .0111912 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0045405    .047313  -.0959671   .9235467  -.1246653   .1155844 
+      Tm5 |  .0120618   .0276984   .4354687   .6632223  -.0582628   .0823864 
+      Tm4 |  .0124243   .0104223   1.192087   .2332273  -.0140373   .0388859 
+      Tm3 |  .0099362   .0115495   .8603199   .3896127  -.0193872   .0392596 
+      Tm2 |  .0056867   .0061376   .9265337   .3541687  -.0098963   .0212698 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0036713   .0109826   .3342803   .7381681  -.0242129   .0315554 
+      Tp1 | -.0084673   .0178356  -.4747421   .6349708  -.0537508   .0368162 
+      Tp2 |  .0207695   .0216578   .9589827   .3375675  -.0342184   .0757574 
+      Tp3 |   .017585   .0392246   .4483162    .653925  -.0820038   .1171739 
+ Post_avg |  .0083896   .0116189   .7220683   .4702525  -.0143829   .0311622 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    2.34
+         Prob > chi2 =    0.7999
+
+***** Sector: agriculture, likely undoc., with controls *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00542928   .00674347        5877        6636       17246       19486 
+      2008        2006          -2   .00483253   .00401356        6456        6636       19004       19486 
+      2008        2007          -1           0           .        6636        6636       19486       19486 
+      2008        2008           0  -.00070754   .00342889        6382        6636       18561       19486 
+      2008        2009           1   -.0104486   .00805055        6640        6636        6213        5878 
+      2008        2010           2  -.00215498     .010012        6889        6636        3475        3068 
+      2008        2011           3   -.0309593    .0428591        6796        6636         683         650 
+      2009        2005          -4    -.014412   .00759798       12018       12839        5228        5722 
+      2009        2006          -3   -.0128331   .00565982       13212       12839        5792        5722 
+      2009        2007          -2  -.00073832   .00563722       13608       12839        5878        5722 
+      2009        2008          -1           0           .       12839       12839        5722        5722 
+      2009        2009           0  -.00236672   .00740932       13326       12839        6213        5722 
+      2009        2010           1   .00859062    .0108278       13891       12839        3475        2983 
+      2009        2011           2   .00419077    .0207195       13674       12839         683         664 
+      2010        2005          -5   .00814029    .0199491        2526        2877        2702        3336 
+      2010        2006          -4    .0146054    .0178637        2722        2877        3070        3336 
+      2010        2007          -3    .0141077    .0141169        2810        2877        3068        3336 
+      2010        2008          -2   .00962828    .0159116        2739        2877        2983        3336 
+      2010        2009          -1           0           .        2877        2877        3336        3336 
+      2010        2010           0    .0132444    .0181271        2876        2877        3475        3336 
+      2010        2011           1   -.0116789    .0313307        2676        2877         683         746 
+      2011        2005          -6   -.0158157    .0154273        2141        2693         561         782 
+      2011        2006          -5  -.00662197   .00614453        2407        2693         663         782 
+      2011        2007          -4  -.00026834    .0207148        2418        2693         650         782 
+      2011        2008          -3   -.0148272    .0121845        2319        2693         664         782 
+      2011        2009          -2    -.005635    .0208049        2590        2693         746         782 
+      2011        2010          -1           0           .        2693        2693         782         782 
+      2011        2011           0   -.0325503    .0234437        2432        2693         683         782 
+P-value for pre-test of parallel trends assumption:  0.04459
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00335412    .0112728  -.00335412    .0112728 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0158157    .016477  -.9598679   .3371217  -.0546374   .0230059 
+      Tm5 |  .0007842   .0110844   .0707452   .9436006  -.0253318   .0269002 
+      Tm4 | -.0079528   .0097336   -.817048    .413901  -.0308863   .0149806 
+      Tm3 | -.0052109   .0040776  -1.277955   .2012654  -.0148181   .0043962 
+      Tm2 |  .0013548   .0053708   .2522463   .8008507  -.0112994   .0140089 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0035029   .0043102  -.8126957   .4163926  -.0136581   .0066524 
+      Tp1 |  .0003801   .0098279   .0386765   .9691483  -.0227756   .0235358 
+      Tp2 |  .0020199   .0157182   .1285098   .8977456   -.035014   .0390539 
+      Tp3 | -.0309593   .0395762  -.7822692   .4340564  -.1242052   .0622867 
+ Post_avg | -.0080155   .0160552  -.4992468   .6176055  -.0394832   .0234521 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    4.24
+         Prob > chi2 =    0.5149
+
+***** Sector: manufacturing, likely undoc., with controls *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00486967    .0109764        5877        6636       17246       19486 
+      2008        2006          -2   .00543525   .00650519        6456        6636       19004       19486 
+      2008        2007          -1           0           .        6636        6636       19486       19486 
+      2008        2008           0   .00329832   .00607865        6382        6636       18561       19486 
+      2008        2009           1    .0270512    .0128658        6640        6636        6213        5878 
+      2008        2010           2    .0127472    .0139171        6889        6636        3475        3068 
+      2008        2011           3    .0121385    .0414932        6796        6636         683         650 
+      2009        2005          -4    .0128392   .00985421       12018       12839        5228        5722 
+      2009        2006          -3    .0008295    .0100995       13212       12839        5792        5722 
+      2009        2007          -2   -.0117533    .0105426       13608       12839        5878        5722 
+      2009        2008          -1           0           .       12839       12839        5722        5722 
+      2009        2009           0    .0242325   .00983103       13326       12839        6213        5722 
+      2009        2010           1    .0102452   .00767225       13891       12839        3475        2983 
+      2009        2011           2   -.0307504   .00618603       13674       12839         683         664 
+      2010        2005          -5    .0253915    .0210396        2526        2877        2702        3336 
+      2010        2006          -4    .0147663    .0205526        2722        2877        3070        3336 
+      2010        2007          -3    .0300452    .0214374        2810        2877        3068        3336 
+      2010        2008          -2   .00869133    .0224922        2739        2877        2983        3336 
+      2010        2009          -1           0           .        2877        2877        3336        3336 
+      2010        2010           0   -.0088248    .0144961        2876        2877        3475        3336 
+      2010        2011           1   .00522165    .0312339        2676        2877         683         746 
+      2011        2005          -6   -.0343372    .0169266        2141        2693         561         782 
+      2011        2006          -5   -.0165434    .0217144        2407        2693         663         782 
+      2011        2007          -4   -.0366987    .0470634        2418        2693         650         782 
+      2011        2008          -3  -.00947839    .0128056        2319        2693         664         782 
+      2011        2009          -2   -.0210109    .0181373        2590        2693         746         782 
+      2011        2010          -1           0           .        2693        2693         782         782 
+      2011        2011           0   -.0519566    .0106736        2432        2693         683         782 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00360753   .00589695   .00360753   .00589695 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0343372   .0164377  -2.088928   .0367142   -.074107   .0054325 
+      Tm5 |  .0044951   .0153129   .2935501   .7691017  -.0325532   .0415434 
+      Tm4 |  .0057484   .0101281   .5675744    .570324  -.0187557   .0302526 
+      Tm3 |   .001393   .0065505   .2126499      .8316  -.0144555   .0172415 
+      Tm2 |  -.005925   .0078473  -.7550409   .4502245  -.0249109   .0130608 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0066886   .0092389   .7239582   .4690914  -.0156642   .0290413 
+      Tp1 |  .0146652   .0079837   1.836878    .066228  -.0046509   .0339812 
+      Tp2 | -.0158703   .0121867  -1.302265   .1928259   -.045355   .0136144 
+      Tp3 |  .0121385   .0397779   .3051554   .7602478  -.0841011    .108378 
+ Post_avg |  .0044055   .0099024   .4448905   .6563989  -.0150028   .0238137 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    9.05
+         Prob > chi2 =    0.1073
+
+***** Sector: accommodation & food service, likely undoc., with controls *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00838272    .0111931        5877        6636       17246       19486 
+      2008        2006          -2   .00786997   .00864782        6456        6636       19004       19486 
+      2008        2007          -1           0           .        6636        6636       19486       19486 
+      2008        2008           0  -.00619647   .00657558        6382        6636       18561       19486 
+      2008        2009           1  -.00329322     .012105        6640        6636        6213        5878 
+      2008        2010           2   .00670469    .0141834        6889        6636        3475        3068 
+      2008        2011           3   .00395767    .0243521        6796        6636         683         650 
+      2009        2005          -4   -.0038529    .0109359       12018       12839        5228        5722 
+      2009        2006          -3   -.0167643    .0117619       13212       12839        5792        5722 
+      2009        2007          -2   .00245303    .0111933       13608       12839        5878        5722 
+      2009        2008          -1           0           .       12839       12839        5722        5722 
+      2009        2009           0   -.0108152    .0101379       13326       12839        6213        5722 
+      2009        2010           1  -.00949823    .0111739       13891       12839        3475        2983 
+      2009        2011           2   -.0567107    .0172314       13674       12839         683         664 
+      2010        2005          -5   .00115846    .0264245        2526        2877        2702        3336 
+      2010        2006          -4   .00236273    .0237092        2722        2877        3070        3336 
+      2010        2007          -3  -.00443614    .0221814        2810        2877        3068        3336 
+      2010        2008          -2    .0240981    .0158105        2739        2877        2983        3336 
+      2010        2009          -1           0           .        2877        2877        3336        3336 
+      2010        2010           0    .0342378    .0184477        2876        2877        3475        3336 
+      2010        2011           1  -.00721726     .020898        2676        2877         683         746 
+      2011        2005          -6   -.0116986    .0230112        2141        2693         561         782 
+      2011        2006          -5    .0122355    .0456027        2407        2693         663         782 
+      2011        2007          -4   -.0369654    .0143344        2418        2693         650         782 
+      2011        2008          -3    .0116402    .0173231        2319        2693         664         782 
+      2011        2009          -2  -.00735435    .0230747        2590        2693         746         782 
+      2011        2010          -1           0           .        2693        2693         782         782 
+      2011        2011           0  -.00900649    .0258426        2432        2693         683         782 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   -.0126826    .0109339   -.0126826    .0109339 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0116986   .0221698  -.5276811   .5977207  -.0641508   .0407536 
+      Tm5 |  .0066782   .0283863    .235262   .8140054  -.0604818   .0738382 
+      Tm4 | -.0078535   .0080323  -.9777345   .3282057  -.0268574   .0111504 
+      Tm3 | -.0055904    .008791  -.6359165   .5248309  -.0263894   .0152086 
+      Tm2 |  .0052086   .0066438    .783977   .4330536  -.0105101   .0209272 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0044318   .0073032  -.6068284   .5439648  -.0217106    .012847 
+      Tp1 |  -.007356   .0061275  -1.200504   .2299438  -.0218532   .0071411 
+      Tp2 | -.0350169   .0193226   -1.81223   .0699507  -.0807328   .0106989 
+      Tp3 |  .0039577   .0227678   .1738273   .8620012  -.0499094   .0578247 
+ Post_avg | -.0107118   .0110015  -.9736641   .3302234  -.0322743   .0108508 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    7.66
+         Prob > chi2 =    0.1761
+
+***** Sector: self-employed, likely undoc., with controls *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00328346   .00516548        5877        6636       17246       19486 
+      2008        2006          -2   -.0063706   .00645608        6456        6636       19004       19486 
+      2008        2007          -1           0           .        6636        6636       19486       19486 
+      2008        2008           0    .0163372   .00449991        6382        6636       18561       19486 
+      2008        2009           1   .00870108   .00658944        6640        6636        6213        5878 
+      2008        2010           2   .00734106   .00714479        6889        6636        3475        3068 
+      2008        2011           3   .00937535   .00914891        6796        6636         683         650 
+      2009        2005          -4   -.0085584   .00529004       12018       12839        5228        5722 
+      2009        2006          -3  -.00333511   .00577803       13212       12839        5792        5722 
+      2009        2007          -2  -.00393549   .00596327       13608       12839        5878        5722 
+      2009        2008          -1           0           .       12839       12839        5722        5722 
+      2009        2009           0  -.00438317   .00494967       13326       12839        6213        5722 
+      2009        2010           1  -.00124783    .0089866       13891       12839        3475        2983 
+      2009        2011           2  -.00616478    .0119307       13674       12839         683         664 
+      2010        2005          -5   .00874323    .0128634        2526        2877        2702        3336 
+      2010        2006          -4   .00602217    .0069277        2722        2877        3070        3336 
+      2010        2007          -3   .00276014   .00667758        2810        2877        3068        3336 
+      2010        2008          -2   .00217768   .00958517        2739        2877        2983        3336 
+      2010        2009          -1           0           .        2877        2877        3336        3336 
+      2010        2010           0    .0093768   .00725828        2876        2877        3475        3336 
+      2010        2011           1   .00726826    .0110307        2676        2877         683         746 
+      2011        2005          -6   .00492583    .0121049        2141        2693         561         782 
+      2011        2006          -5   .00691506   .00689924        2407        2693         663         782 
+      2011        2007          -4    .0062534   .00906525        2418        2693         650         782 
+      2011        2008          -3   .00367366    .0153332        2319        2693         664         782 
+      2011        2009          -2   .00668003   .00517841        2590        2693         746         782 
+      2011        2010          -1           0           .        2693        2693         782         782 
+      2011        2011           0  -.00949972   .00991104        2432        2693         683         782 
+P-value for pre-test of parallel trends assumption:  0.27040
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00200299   .00537785   .00200299   .00537785 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0049258   .0126137   .3905139   .6961566  -.0247742   .0346258 
+      Tm5 |  .0078322    .006087   1.286708   .1981962  -.0065002   .0221647 
+      Tm4 |  -.004165   .0054858  -.7592297   .4477151  -.0170818   .0087518 
+      Tm3 | -.0001319   .0037322  -.0353307   .9718161  -.0089195   .0086558 
+      Tm2 | -.0027551   .0032304  -.8528575   .3937383  -.0103615   .0048512 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0021059   .0059699    .352756   .7242713  -.0119508   .0161626 
+      Tp1 |  .0027864   .0060826   .4580996   .6468809  -.0115355   .0171084 
+      Tp2 | -.0015446   .0087435  -.1766519   .8597819  -.0221319   .0190428 
+      Tp3 |  .0093753   .0089795   1.044087   .2964449  -.0117675   .0305182 
+ Post_avg |  .0031808   .0045994   .6915605   .4892134  -.0058339   .0121955 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    6.24
+         Prob > chi2 =    0.2832
+
+. drop if statefip == 34
+(3,597 observations deleted)
+
+. foreach s in constr agri manuf food self {
+  2.         runcs s_`s' `X' [iw = perwt], ctrl(notyet) name(sec_`s'_noNJ) ///
+>                 label("Sector: `L`s'', likely undoc., with controls, no NJ")
+  3. }
+
+***** Sector: construction, likely undoc., with controls, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00227481    .0131439        5877        6636       16851       18989 
+      2008        2006          -2   .00937755   .00746569        6456        6636       18512       18989 
+      2008        2007          -1           0           .        6636        6636       18989       18989 
+      2008        2008           0    .0222829    .0188677        6382        6636       18059       18989 
+      2008        2009           1   .00675647    .0356337        6640        6636        5637        5381 
+      2008        2010           2   -.0191746    .0337933        6889        6636        2877        2571 
+      2008        2011           3    .0634399    .0446081        6796        6636         146         153 
+      2009        2005          -4   .00886552    .0179822       12018       12839        4833        5220 
+      2009        2006          -3       .0148    .0225137       13212       12839        5300        5220 
+      2009        2007          -2   .00199479    .0124337       13608       12839        5381        5220 
+      2009        2008          -1           0           .       12839       12839        5220        5220 
+      2009        2009           0   -.0115932    .0153576       13326       12839        5637        5220 
+      2009        2010           1   -.0301913     .022493       13891       12839        2877        2481 
+      2009        2011           2   -.0177057     .019633       13674       12839         146         162 
+      2010        2005          -5    .0406088    .0436662        2526        2877        2307        2760 
+      2010        2006          -4    .0556712    .0485242        2722        2877        2578        2760 
+      2010        2007          -3    .0133582    .0316993        2810        2877        2571        2760 
+      2010        2008          -2     .002388    .0250994        2739        2877        2481        2760 
+      2010        2009          -1           0           .        2877        2877        2760        2760 
+      2010        2010           0   -.0149282    .0223617        2876        2877        2877        2760 
+      2010        2011           1    .0453931    .0294451        2676        2877         146         170 
+      2011        2005          -6     .036223    .0541515        2141        2693         166         184 
+      2011        2006          -5    .0557547    .0566695        2407        2693         171         184 
+      2011        2007          -4   -.0158553    .0775693        2418        2693         153         184 
+      2011        2008          -3    .0853572    .0615177        2319        2693         162         184 
+      2011        2009          -2    .0307203    .0442603        2590        2693         170         184 
+      2011        2010          -1           0           .        2693        2693         184         184 
+      2011        2011           0    .0800784    .0427474        2432        2693         146         184 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00037763    .0158094   .00037763    .0158094 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |   .036223   .0555312   .6522992   .5142082  -.0980573   .1705032 
+      Tm5 |  .0481561   .0328002   1.468165   .1420593  -.0311581   .1274703 
+      Tm4 |   .012203   .0143268   .8517552     .39435  -.0224408   .0468467 
+      Tm3 |  .0189986   .0141115    1.34632   .1781995  -.0151245   .0531218 
+      Tm2 |  .0071464   .0079382   .9002542    .367985  -.0120489   .0263417 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0070982   .0131835   .5384124   .5902923  -.0247809   .0389773 
+      Tp1 | -.0097852   .0201794  -.4849089    .627741   -.058581   .0390107 
+      Tp2 | -.0182082   .0164673  -1.105717   .2688488  -.0580278   .0216114 
+      Tp3 |  .0634399   .0441236   1.437777   .1504974  -.0432556   .1701355 
+ Post_avg |  .0106362   .0150645   .7060445   .4801605  -.0188896    .040162 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    4.35
+         Prob > chi2 =    0.5003
+
+***** Sector: agriculture, likely undoc., with controls, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3    .0060696    .0063164        5877        6636       16851       18989 
+      2008        2006          -2   .00478179   .00416885        6456        6636       18512       18989 
+      2008        2007          -1           0           .        6636        6636       18989       18989 
+      2008        2008           0  -.00097906    .0034882        6382        6636       18059       18989 
+      2008        2009           1   -.0107183   .00894795        6640        6636        5637        5381 
+      2008        2010           2  -.00518352    .0104021        6889        6636        2877        2571 
+      2008        2011           3     -.13173    .0182349        6796        6636         146         153 
+      2009        2005          -4   -.0125888   .00785376       12018       12839        4833        5220 
+      2009        2006          -3   -.0134743   .00597601       13212       12839        5300        5220 
+      2009        2007          -2  -.00082693   .00618243       13608       12839        5381        5220 
+      2009        2008          -1           0           .       12839       12839        5220        5220 
+      2009        2009           0  -.00229084   .00789224       13326       12839        5637        5220 
+      2009        2010           1    .0059323     .011675       13891       12839        2877        2481 
+      2009        2011           2   -.0501075     .018581       13674       12839         146         162 
+      2010        2005          -5    .0138237     .018821        2526        2877        2307        2760 
+      2010        2006          -4    .0152452    .0196007        2722        2877        2578        2760 
+      2010        2007          -3    .0163097    .0163345        2810        2877        2571        2760 
+      2010        2008          -2    .0113997     .018137        2739        2877        2481        2760 
+      2010        2009          -1           0           .        2877        2877        2760        2760 
+      2010        2010           0     .011285    .0193241        2876        2877        2877        2760 
+      2010        2011           1   -.0836312    .0199383        2676        2877         146         170 
+      2011        2005          -6     .015214    .0191205        2141        2693         166         184 
+      2011        2006          -5   .00453585   .00939556        2407        2693         171         184 
+      2011        2007          -4    .0390071    .0302294        2418        2693         153         184 
+      2011        2008          -3  -.00415251    .0185947        2319        2693         162         184 
+      2011        2009          -2    .0107049    .0205234        2590        2693         170         184 
+      2011        2010          -1           0           .        2693        2693         184         184 
+      2011        2011           0   -.0855839     .025134        2432        2693         146         184 
+P-value for pre-test of parallel trends assumption:  0.00002
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   -.0275168    .0103594   -.0275168    .0103594 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |   .015214   .0186002   .8179505   .4133854  -.0295854   .0600134 
+      Tm5 |  .0091955   .0115635   .7952231   .4264837  -.0186556   .0370467 
+      Tm4 | -.0007278   .0124099  -.0586481   .9532324  -.0306176    .029162 
+      Tm3 | -.0039618   .0045222  -.8760945   .3809787  -.0148537     .00693 
+      Tm2 |  .0032743   .0049514   .6612814   .5084318  -.0086515   .0152001 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0095417   .0063597  -1.500336   .1335274  -.0248594    .005776 
+      Tp1 |  -.010112   .0132889  -.7609335   .4466968   -.042119    .021895 
+      Tp2 | -.0347394    .012416  -2.797957   .0051427   -.064644  -.0048349 
+      Tp3 | -.1317297   .0177161  -7.435601   1.04e-13  -.1743997  -.0890597 
+ Post_avg | -.0465307   .0067116   -6.93288   4.12e-12  -.0596852  -.0333762 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    3.88
+         Prob > chi2 =    0.5666
+
+***** Sector: manufacturing, likely undoc., with controls, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00447419    .0115759        5877        6636       16851       18989 
+      2008        2006          -2   .00602487   .00720613        6456        6636       18512       18989 
+      2008        2007          -1           0           .        6636        6636       18989       18989 
+      2008        2008           0   .00374355   .00601658        6382        6636       18059       18989 
+      2008        2009           1     .031785    .0139203        6640        6636        5637        5381 
+      2008        2010           2    .0145613    .0175972        6889        6636        2877        2571 
+      2008        2011           3     .119162    .0164481        6796        6636         146         153 
+      2009        2005          -4    .0136542    .0102712       12018       12839        4833        5220 
+      2009        2006          -3   .00094408     .011065       13212       12839        5300        5220 
+      2009        2007          -2    -.014653    .0110251       13608       12839        5381        5220 
+      2009        2008          -1           0           .       12839       12839        5220        5220 
+      2009        2009           0    .0265599    .0114074       13326       12839        5637        5220 
+      2009        2010           1   .00791379   .00860971       13891       12839        2877        2481 
+      2009        2011           2   -.0180368    .0126856       13674       12839         146         162 
+      2010        2005          -5    .0240999     .022283        2526        2877        2307        2760 
+      2010        2006          -4    .0134525    .0234716        2722        2877        2578        2760 
+      2010        2007          -3     .024505    .0233469        2810        2877        2571        2760 
+      2010        2008          -2   .00509281     .022402        2739        2877        2481        2760 
+      2010        2009          -1           0           .        2877        2877        2760        2760 
+      2010        2010           0    -.013586    .0153401        2876        2877        2877        2760 
+      2010        2011           1   -.0292508    .0172969        2676        2877         146         170 
+      2011        2005          -6   -.0467087    .0427999        2141        2693         166         184 
+      2011        2006          -5   -.0203524    .0291911        2407        2693         171         184 
+      2011        2007          -4    -.145762    .0286626        2418        2693         153         184 
+      2011        2008          -3   -.0359165    .0179698        2319        2693         162         184 
+      2011        2009          -2  -.00675361    .0264218        2590        2693         170         184 
+      2011        2010          -1           0           .        2693        2693         184         184 
+      2011        2011           0   -.0652355    .0207062        2432        2693         146         184 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .    .0142327    .0111661    .0142327    .0111661 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0467087   .0431414   -1.08269   .2789462  -.1515744   .0581569 
+      Tm5 |   .001949   .0189701   .1027424   .9181674  -.0441623   .0480604 
+      Tm4 | -.0101245   .0180298  -.5615448   .5744262  -.0539503   .0337012 
+      Tm3 | -.0019379   .0069526  -.2787236   .7804569  -.0188379   .0149622 
+      Tm2 | -.0060963   .0092929  -.6560156   .5118141  -.0286849   .0164923 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0060302   .0108471    .555924   .5782628  -.0203364   .0323967 
+      Tp1 |  .0104866   .0089158   1.176181   .2395227  -.0111854   .0321586 
+      Tp2 | -.0068853     .01117  -.6164106   .5376236  -.0340369   .0202662 
+      Tp3 |  .1191623   .0174999    6.80932   9.81e-12   .0766245      .1617 
+ Post_avg |  .0321984   .0076023   4.235348   .0000228   .0172982   .0470987 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    5.24
+         Prob > chi2 =    0.3869
+
+***** Sector: accommodation & food service, likely undoc., with controls, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00700561    .0108837        5877        6636       16851       18989 
+      2008        2006          -2   .00633604   .00974448        6456        6636       18512       18989 
+      2008        2007          -1           0           .        6636        6636       18989       18989 
+      2008        2008           0  -.00715914   .00679853        6382        6636       18059       18989 
+      2008        2009           1  -.00581245    .0118174        6640        6636        5637        5381 
+      2008        2010           2   .00309212    .0143632        6889        6636        2877        2571 
+      2008        2011           3   -.0504736    .0468494        6796        6636         146         153 
+      2009        2005          -4  -.00481316    .0113029       12018       12839        4833        5220 
+      2009        2006          -3   -.0183344    .0128979       13212       12839        5300        5220 
+      2009        2007          -2   .00694138    .0100235       13608       12839        5381        5220 
+      2009        2008          -1           0           .       12839       12839        5220        5220 
+      2009        2009           0   -.0087639    .0106248       13326       12839        5637        5220 
+      2009        2010           1  -.00487219    .0106627       13891       12839        2877        2481 
+      2009        2011           2   -.0637222    .0363949       13674       12839         146         162 
+      2010        2005          -5    -.002808    .0313954        2526        2877        2307        2760 
+      2010        2006          -4   -.0056605    .0246896        2722        2877        2578        2760 
+      2010        2007          -3  -.00127332    .0221991        2810        2877        2571        2760 
+      2010        2008          -2    .0230121    .0172541        2739        2877        2481        2760 
+      2010        2009          -1           0           .        2877        2877        2760        2760 
+      2010        2010           0    .0349234     .020656        2876        2877        2877        2760 
+      2010        2011           1   -.0398746    .0184237        2676        2877         146         170 
+      2011        2005          -6   -.0291725     .036287        2141        2693         166         184 
+      2011        2006          -5   -.0706936    .0306542        2407        2693         171         184 
+      2011        2007          -4  -.00806065    .0341586        2418        2693         153         184 
+      2011        2008          -3  -.00689559    .0441105        2319        2693         162         184 
+      2011        2009          -2  -.00992939    .0384465        2590        2693         170         184 
+      2011        2010          -1           0           .        2693        2693         184         184 
+      2011        2011           0    -.038782    .0386616        2432        2693         146         184 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   -.0206355    .0119665   -.0206355    .0119665 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0291725    .032804  -.8892955   .3738443  -.1098437   .0514988 
+      Tm5 | -.0366358   .0239643  -1.528766   .1263225  -.0955685   .0222969 
+      Tm4 |  -.005424    .008572  -.6327598   .5268905  -.0265043   .0156562 
+      Tm3 | -.0084409    .010187   -.828594   .4073342  -.0334927   .0166109 
+      Tm2 |  .0067042   .0076869   .8721692   .3831161  -.0121992   .0256077 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0068104   .0068654  -.9919911   .3212019  -.0236938   .0100729 
+      Tp1 | -.0094731    .005955  -1.590784   .1116582  -.0241174   .0051713 
+      Tp2 | -.0408657   .0280666  -1.456026   .1453855  -.1098867   .0281553 
+      Tp3 | -.0504736    .044854  -1.125286   .2604677   -.160778   .0598308 
+ Post_avg | -.0269057   .0176935  -1.520658   .1283456  -.0615842   .0077728 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =   11.92
+         Prob > chi2 =    0.0359
+
+***** Sector: self-employed, likely undoc., with controls, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00365182   .00507986        5877        6636       16851       18989 
+      2008        2006          -2  -.00656159   .00622826        6456        6636       18512       18989 
+      2008        2007          -1           0           .        6636        6636       18989       18989 
+      2008        2008           0    .0165582   .00406425        6382        6636       18059       18989 
+      2008        2009           1   .00878392   .00603715        6640        6636        5637        5381 
+      2008        2010           2    .0089843   .00741478        6889        6636        2877        2571 
+      2008        2011           3    .0238332   .00659818        6796        6636         146         153 
+      2009        2005          -4   -.0084236   .00581712       12018       12839        4833        5220 
+      2009        2006          -3  -.00421226   .00574351       13212       12839        5300        5220 
+      2009        2007          -2  -.00501797   .00572215       13608       12839        5381        5220 
+      2009        2008          -1           0           .       12839       12839        5220        5220 
+      2009        2009           0  -.00515473   .00539414       13326       12839        5637        5220 
+      2009        2010           1   -.0011812   .00996598       13891       12839        2877        2481 
+      2009        2011           2   -.0202996   .00961812       13674       12839         146         162 
+      2010        2005          -5    .0111517    .0118263        2526        2877        2307        2760 
+      2010        2006          -4   .00609877   .00696151        2722        2877        2578        2760 
+      2010        2007          -3   .00302556   .00729233        2810        2877        2571        2760 
+      2010        2008          -2   .00474899    .0093374        2739        2877        2481        2760 
+      2010        2009          -1           0           .        2877        2877        2760        2760 
+      2010        2010           0    .0109417   .00764598        2876        2877        2877        2760 
+      2010        2011           1    .0164818    .0137448        2676        2877         146         170 
+      2011        2005          -6    .0148588    .0173386        2141        2693         166         184 
+      2011        2006          -5   .00338099    .0182371        2407        2693         171         184 
+      2011        2007          -4   .00363491    .0166153        2418        2693         153         184 
+      2011        2008          -3    .0307842    .0117635        2319        2693         162         184 
+      2011        2009          -2    .0159613    .0130073        2590        2693         170         184 
+      2011        2010          -1           0           .        2693        2693         184         184 
+      2011        2011           0   .00843841    .0109683        2432        2693         146         184 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00196945   .00785793   .00196945   .00785793 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0148588   .0176929   .8398143   .4010125  -.0267841   .0565017 
+      Tm5 |  .0072795    .010885   .6687639   .5036461    -.01834    .032899 
+      Tm4 | -.0044491   .0061721  -.7208403   .4710078   -.018976   .0100778 
+      Tm3 |  .0025049   .0050088   .5000914   .6170107  -.0092841   .0142938 
+      Tm2 | -.0020664   .0035801  -.5771788   .5638187  -.0104926   .0063599 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |   .003899   .0062057   .6282901   .5298139  -.0107071   .0185051 
+      Tp1 |  .0039866   .0062607   .6367537   .5242853   -.010749   .0187221 
+      Tp2 | -.0102819   .0127156  -.8086028   .4187436  -.0402099   .0196461 
+      Tp3 |  .0238332   .0068383   3.485261   .0004917   .0077383   .0399281 
+ Post_avg |  .0053592   .0062211   .8614578   .3889859  -.0068339   .0175524 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    5.83
+         Prob > chi2 =    0.3232
+
+. 
+. * B. Did US-born men gain or lose? (substitutes vs complements)
+. 
+. * If deportation fear pulls undocumented men out of work, US-born men could gain (if they do the same jobs = sub
+> stitutes) or lose (if their jobs depend on immigrant labor, like supervisors in construction = complements). Eas
+> t et al. find US-born men lost jobs, which points to complements. I split US-born men by education: HS or less (
+> closer to substitutes) and some college or more (more likely complements).
+. 
+. use year statefip gq perwt sex age citizen educd empstat indnaics ///
+>         using "data/usa_00004.dta" ///
+>         if sex == 1 & inrange(age, 20, 64) & inrange(year, 2005, 2011) ///
+>         & citizen == 0, clear
+
+. keep if inlist(gq, 1, 2, 5)
+(217,260 observations deleted)
+
+. 
+. gen employed = (empstat == 1) if inlist(empstat, 1, 2, 3)
+
+. gen naics2   = substr(indnaics, 1, 2)
+
+. gen s_constr = employed & naics2 == "23"
+
+. gen s_agri   = employed & naics2 == "11"
+
+. gen s_food   = employed & naics2 == "72"
+
+. gen edgrp    = cond(inrange(educd, 2, 64), 1, 2)
+
+. label define edgrp_lbl 1 "HS or less" 2 "Some college+"
+
+. label values edgrp edgrp_lbl
+
+. 
+. summarize employed s_* [aw = perwt] if edgrp == 1
+
+    Variable |     Obs      Weight        Mean   Std. dev.       Min        Max
+-------------+-----------------------------------------------------------------
+    employed | 1924427   203033448    .7005279   .4580269          0          1
+    s_constr | 1924427   203033448    .1304474   .3367951          0          1
+      s_agri | 1924427   203033448    .0176282   .1315956          0          1
+      s_food | 1924427   203033448    .0356852   .1855042          0          1
+
+. summarize employed s_* [aw = perwt] if edgrp == 2
+
+    Variable |     Obs      Weight        Mean   Std. dev.       Min        Max
+-------------+-----------------------------------------------------------------
+    employed | 2969622   299145605    .8319652   .3738972          0          1
+    s_constr | 2969622   299145605    .0637583   .2443219          0          1
+      s_agri | 2969622   299145605    .0097117   .0980684          0          1
+      s_food | 2969622   299145605    .0322179   .1765784          0          1
+
+. 
+. collapse (mean) employed s_constr s_agri s_food (rawsum) pop = perwt ///
+>         [pw = perwt], by(statefip year edgrp)
+
+. merge m:1 statefip year using "data/secure_communities_state_year_2000_2020.dta", ///
+>         keep(match) nogenerate keepusing(sc_first_year)
+(variable statefip was byte, now long to accommodate using data's values)
+(variable year was int, now long to accommodate using data's values)
+
+    Result                      Number of obs
+    -----------------------------------------
+    Not matched                             0
+    Matched                               714  
+    -----------------------------------------
+
+. gen gvar = sc_first_year
+
+. replace gvar = 0 if sc_first_year > 2011
+(112 real changes made)
+
+. tempfile usb
+
+. save `usb'
+file /var/folders/pd/ny30rmd10nd2qq7c7wr3cl400000gp/T//S_27377.000001 saved as .dta format
+
+. 
+. local Lemployed "employed"
+
+. local Ls_constr "construction"
+
+. local Ls_agri   "agriculture"
+
+. local Ls_food   "food service"
+
+. 
+. forvalues e = 1/2 {
+  2.         local ed = cond(`e' == 1, "HS-", "college+")
+  3.         use `usb', clear
+  4.         keep if edgrp == `e'
+  5.         count
+  6.         assert r(N) == 357
+  7.         bysort statefip: egen wt = mean(pop)
+  8.         xtset statefip year
+  9.         foreach y in employed s_constr s_agri s_food {
+ 10.                 runcs `y' [iw = wt], ctrl(notyet) panel name(usb`e'_`y') ///
+>                         label("US-born `ed': `L`y''")
+ 11.         }
+ 12.         drop if statefip == 34
+ 13.         foreach y in employed s_constr s_agri s_food {
+ 14.                 runcs `y' [iw = wt], ctrl(notyet) panel name(usb`e'_`y'_noNJ) ///
+>                         label("US-born `ed': `L`y'', no NJ")
+ 15.         }
+ 16. }
+(357 observations deleted)
+  357
+
+Panel variable: statefip (strongly balanced)
+ Time variable: year, 2005 to 2011
+         Delta: 1 unit
+
+***** US-born HS-: employed *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   -.0055536   .00881466           5           5          46          46 
+      2008        2006          -2  -.00913532   .00569692           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0   .00805337   .00545556           5           5          46          46 
+      2008        2009           1    .0019165   .00881851           5           5          36          36 
+      2008        2010           2   .00140904    .0129719           5           5          16          16 
+      2008        2011           3  -.00779664    .0152327           5           5           8           8 
+      2009        2005          -4     .013869   .00698657          10          10          36          36 
+      2009        2006          -3    .0128094   .00806333          10          10          36          36 
+      2009        2007          -2   .00586874   .00475721          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0   -.0081036   .00536122          10          10          36          36 
+      2009        2010           1   -.0102396   .00531956          10          10          16          16 
+      2009        2011           2   -.0191185    .0135451          10          10           8           8 
+      2010        2005          -5   .00450567   .00786473          20          20          16          16 
+      2010        2006          -4   .00785767   .00773817          20          20          16          16 
+      2010        2007          -3   .00234687   .00800318          20          20          16          16 
+      2010        2008          -2   -.0006987   .00579328          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0  -.00356687   .00444927          20          20          16          16 
+      2010        2011           1   -.0054325    .0126946          20          20           8           8 
+      2011        2005          -6    .0199624   .00990296           8           8           8           8 
+      2011        2006          -5    .0147598    .0115888           8           8           8           8 
+      2011        2007          -4    .0156195   .00911769           8           8           8           8 
+      2011        2008          -3    .0125381   .00636173           8           8           8           8 
+      2011        2009          -2   .00557901    .0046878           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0   .00791493   .00893052           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.00621
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00517067   .00561228  -.00517067   .00561228 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0199624   .0097955    2.03792   .0415579  -.0043713   .0442961 
+      Tm5 |    .00838   .0041853   2.002251   .0452577   -.002017    .018777 
+      Tm4 |  .0121331   .0040721   2.979547   .0028868   .0020172   .0222489 
+      Tm3 |  .0060592   .0040686   1.489239   .1364246   -.004048   .0161664 
+      Tm2 |  .0008933   .0026929   .3317194   .7401011  -.0057964    .007583 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0007964   .0032614  -.2441889   .8070845  -.0088984   .0073056 
+      Tp1 | -.0056083   .0052714  -1.063909   .2873699  -.0187035   .0074868 
+      Tp2 | -.0114474   .0092463  -1.238053   .2156964  -.0344169    .011522 
+      Tp3 | -.0077966   .0154149  -.5057876   .6130058  -.0460899   .0304966 
+ Post_avg | -.0064122    .007799  -.8221776   .4109758   -.021698   .0088736 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =   18.01
+         Prob > chi2 =    0.0029
+
+***** US-born HS-: construction *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00196279   .00428863           5           5          46          46 
+      2008        2006          -2   .00178013   .00527198           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0   .00789585   .00330709           5           5          46          46 
+      2008        2009           1  -.00396011   .00522096           5           5          36          36 
+      2008        2010           2  -.00007154   .00731632           5           5          16          16 
+      2008        2011           3   -.0113783   .00915411           5           5           8           8 
+      2009        2005          -4    .0133499    .0057446          10          10          36          36 
+      2009        2006          -3    .0091721    .0047366          10          10          36          36 
+      2009        2007          -2   .00917417   .00435866          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0   .00128696    .0046658          10          10          36          36 
+      2009        2010           1  -.00615043   .00678417          10          10          16          16 
+      2009        2011           2  -.00824915   .00846112          10          10           8           8 
+      2010        2005          -5  -.00040454   .00481151          20          20          16          16 
+      2010        2006          -4  -.00182256   .00432489          20          20          16          16 
+      2010        2007          -3  -.00249068   .00500805          20          20          16          16 
+      2010        2008          -2    .0007722   .00446926          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0  -.00649672   .00416408          20          20          16          16 
+      2010        2011           1   -.0116716   .00929373          20          20           8           8 
+      2011        2005          -6  -.00007831    .0110303           8           8           8           8 
+      2011        2006          -5    .0115854    .0081786           8           8           8           8 
+      2011        2007          -4    .0144597   .00795062           8           8           8           8 
+      2011        2008          -3   .00240886   .00692172           8           8           8           8 
+      2011        2009          -2    .0101858   .00721972           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0    .0020746   .00411068           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00416852    .0036947  -.00416852    .0036947 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0000783   .0111755  -.0070071   .9944092  -.0274609   .0273043 
+      Tm5 |  .0041256   .0044459   .9279697   .3534233  -.0067678    .015019 
+      Tm4 |  .0082635   .0038109   2.168419   .0301268  -.0010739    .017601 
+      Tm3 |  .0032934   .0023569   1.397333   .1623134  -.0024816   .0090685 
+      Tm2 |  .0054794   .0025983   2.108865   .0349562   -.000887   .0118459 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |   .000618   .0021447   .2881573   .7732263   -.004637    .005873 
+      Tp1 | -.0074558   .0040201  -1.854619   .0636507   -.017306   .0023944 
+      Tp2 | -.0051932   .0059209   -.877103   .3804307  -.0197007   .0093143 
+      Tp3 | -.0113783    .009503  -1.197332    .231177  -.0346629   .0119063 
+ Post_avg | -.0058523    .004547  -1.287074   .1980684  -.0147643   .0030596 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    6.14
+         Prob > chi2 =    0.2930
+
+***** US-born HS-: agriculture *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00131935   .00135457           5           5          46          46 
+      2008        2006          -2  -.00092093   .00086993           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0  -.00172159   .00088892           5           5          46          46 
+      2008        2009           1  -.00094224   .00076798           5           5          36          36 
+      2008        2010           2  -.00180719   .00173755           5           5          16          16 
+      2008        2011           3   -.0063441    .0028658           5           5           8           8 
+      2009        2005          -4  -.00116174   .00108351          10          10          36          36 
+      2009        2006          -3  -.00092281   .00098111          10          10          36          36 
+      2009        2007          -2   3.542e-06    .0008206          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0   .00117746   .00081946          10          10          36          36 
+      2009        2010           1  -.00105483   .00099794          10          10          16          16 
+      2009        2011           2  -.00176245   .00336205          10          10           8           8 
+      2010        2005          -5    .0032262   .00185977          20          20          16          16 
+      2010        2006          -4   .00253127   .00124413          20          20          16          16 
+      2010        2007          -3   .00247037   .00135733          20          20          16          16 
+      2010        2008          -2   .00185288   .00112545          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0   .00046746   .00143857          20          20          16          16 
+      2010        2011           1   .00104333   .00187866          20          20           8           8 
+      2011        2005          -6   .00245994    .0023841           8           8           8           8 
+      2011        2006          -5  -.00100608   .00318859           8           8           8           8 
+      2011        2007          -4   .00141021   .00209684           8           8           8           8 
+      2011        2008          -3  -.00141588   .00151773           8           8           8           8 
+      2011        2009          -2   -.0024612   .00212011           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0  -.00320984   .00229245           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.06384
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   -.0011285   .00097458   -.0011285   .00097458 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0024599   .0022927    1.07295   .2832937  -.0032657   .0081856 
+      Tm5 |  .0016271   .0014836    1.09672   .2727639   -.002078   .0053323 
+      Tm4 |  .0006818   .0009327    .731006   .4647755  -.0016474    .003011 
+      Tm3 | -.0001435    .000704  -.2037812   .8385245  -.0019017   .0016147 
+      Tm2 | -.0000892   .0006984  -.1277391   .8983554  -.0018333   .0016549 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0003605   .0007442  -.4844202   .6280877   -.002219    .001498 
+      Tp1 | -.0003239    .000821   -.394575   .6931566  -.0023743   .0017264 
+      Tp2 | -.0017792   .0021626  -.8227009   .4106781    -.00718   .0036216 
+      Tp3 | -.0063441   .0028106  -2.257231   .0239936  -.0133631   .0006749 
+ Post_avg | -.0022019   .0013462  -1.635624   .1019183  -.0048405   .0004366 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    4.29
+         Prob > chi2 =    0.5079
+
+***** US-born HS-: food service *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00205775   .00242055           5           5          46          46 
+      2008        2006          -2  -.00105526   .00364587           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0  -.00221285   .00268001           5           5          46          46 
+      2008        2009           1  -.00189054   .00292813           5           5          36          36 
+      2008        2010           2   .00180339   .00284503           5           5          16          16 
+      2008        2011           3   .00238431   .00385149           5           5           8           8 
+      2009        2005          -4   -.0019356   .00146439          10          10          36          36 
+      2009        2006          -3   .00048637   .00141843          10          10          36          36 
+      2009        2007          -2   .00187803   .00140517          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0  -.00242052   .00184386          10          10          36          36 
+      2009        2010           1   .00116328   .00150166          10          10          16          16 
+      2009        2011           2   .00484474   .00197999          10          10           8           8 
+      2010        2005          -5  -.00298487   .00241171          20          20          16          16 
+      2010        2006          -4   -.0007529   .00201665          20          20          16          16 
+      2010        2007          -3   .00040207   .00163829          20          20          16          16 
+      2010        2008          -2   .00118967   .00166481          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0   .00120875   .00169164          20          20          16          16 
+      2010        2011           1   -.0011662   .00336708          20          20           8           8 
+      2011        2005          -6   .00387073   .00302044           8           8           8           8 
+      2011        2006          -5  -.00228752   .00263744           8           8           8           8 
+      2011        2007          -4  -.00412127   .00272163           8           8           8           8 
+      2011        2008          -3  -.00198003   .00239492           8           8           8           8 
+      2011        2009          -2   .00417484   .00281871           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0   .00537859   .00403659           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.10372
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00084172   .00127641   .00084172   .00127641 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0038707   .0029028   1.333443   .1823864  -.0035571   .0112985 
+      Tm5 | -.0027214   .0017304  -1.572741   .1157789  -.0071491   .0017063 
+      Tm4 | -.0019863   .0012458  -1.594439   .1108378  -.0051741   .0012014 
+      Tm3 | -.0004794   .0008945  -.5359244   .5920108  -.0027683   .0018095 
+      Tm2 |   .001469   .0012087   1.215341   .2242359  -.0016239   .0045618 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0000489   .0013919  -.0351185   .9719852  -.0036106   .0035128 
+      Tp1 |  -.000376    .001435  -.2620186   .7933071   -.004048    .003296 
+      Tp2 |  .0037082   .0016825   2.203968   .0275266  -.0005971   .0080135 
+      Tp3 |  .0023843    .003863   .6172205   .5370893  -.0075004    .012269 
+ Post_avg |  .0014169   .0017577   .8061001   .4201851  -.0020282    .004862 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =   10.44
+         Prob > chi2 =    0.0637
+(7 observations deleted)
+
+***** US-born HS-: employed, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00580653   .00850289           5           5          45          45 
+      2008        2006          -2  -.00938414   .00544628           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0   .00828958   .00529291           5           5          45          45 
+      2008        2009           1   .00228547    .0091069           5           5          35          35 
+      2008        2010           2   .00204624     .013227           5           5          15          15 
+      2008        2011           3   -.0213541    .0148577           5           5           7           7 
+      2009        2005          -4    .0133104   .00712973          10          10          35          35 
+      2009        2006          -3    .0122365   .00800129          10          10          35          35 
+      2009        2007          -2   .00558231   .00459969          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0  -.00802106   .00539398          10          10          35          35 
+      2009        2010           1   -.0100796   .00566994          10          10          15          15 
+      2009        2011           2   -.0338404    .0122408          10          10           7           7 
+      2010        2005          -5   .00329036   .00753927          20          20          15          15 
+      2010        2006          -4   .00682235   .00860417          20          20          15          15 
+      2010        2007          -3   .00163179   .00750825          20          20          15          15 
+      2010        2008          -2  -.00093658   .00592586          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0  -.00364474   .00431731          20          20          15          15 
+      2010        2011           1     -.01823    .0103954          20          20           7           7 
+      2011        2005          -6    .0230151   .00972895           8           8           7           7 
+      2011        2006          -5    .0163855    .0125475           8           8           7           7 
+      2011        2007          -4    .0193789   .00935533           8           8           7           7 
+      2011        2008          -3     .017462   .00721506           8           8           7           7 
+      2011        2009          -2   .00857836    .0053663           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0  -.00188319   .00983058           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00036
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   -.0101106   .00553859   -.0101106   .00553859 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0230151   .0101637   2.264435   .0235474    -.00333   .0493602 
+      Tm5 |  .0082381   .0055592   1.481875   .1383735  -.0061718   .0226479 
+      Tm4 |  .0123271   .0041316   2.983637   .0028484   .0016178   .0230365 
+      Tm3 |   .006442   .0043057   1.496148   .1346151  -.0047187   .0176027 
+      Tm2 |  .0011836   .0028906   .4094644   .6821989  -.0063091   .0086763 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0023971   .0032389  -.7401105   .4592329  -.0107925   .0059983 
+      Tp1 | -.0097373   .0050105  -1.943363   .0519723  -.0227249   .0032503 
+      Tp2 | -.0204297   .0110153  -1.854668   .0636437  -.0489821   .0081227 
+      Tp3 | -.0213541   .0141479  -1.509354   .1312084  -.0580263   .0153181 
+ Post_avg | -.0134796   .0074031  -1.820794   .0686382  -.0279894   .0010303 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =   18.29
+         Prob > chi2 =    0.0026
+
+***** US-born HS-: construction, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00189459   .00456206           5           5          45          45 
+      2008        2006          -2   .00175783   .00531654           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0    .0083469   .00315721           5           5          45          45 
+      2008        2009           1  -.00416619   .00556495           5           5          35          35 
+      2008        2010           2   .00139732   .00766848           5           5          15          15 
+      2008        2011           3   -.0127753    .0144876           5           5           7           7 
+      2009        2005          -4    .0127293   .00568202          10          10          35          35 
+      2009        2006          -3   .00854604   .00463751          10          10          35          35 
+      2009        2007          -2   .00858633   .00421179          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0   .00049304   .00495029          10          10          35          35 
+      2009        2010           1  -.00626668   .00708099          10          10          15          15 
+      2009        2011           2   -.0126756    .0120643          10          10           7           7 
+      2010        2005          -5  -.00002421   .00534395          20          20          15          15 
+      2010        2006          -4  -.00154531    .0045303          20          20          15          15 
+      2010        2007          -3  -.00216643   .00523241          20          20          15          15 
+      2010        2008          -2   .00268155   .00412867          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0  -.00470361   .00377334          20          20          15          15 
+      2010        2011           1  -.00933602    .0125529          20          20           7           7 
+      2011        2005          -6  -.00777583    .0116915           8           8           7           7 
+      2011        2006          -5   .00871651   .00918747           8           8           7           7 
+      2011        2007          -4    .0131734   .00883325           8           8           7           7 
+      2011        2008          -3   .00415195   .00850723           8           8           7           7 
+      2011        2009          -2   .00516685    .0079419           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0  -.00060874   .00616586           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00020
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00458773   .00508829  -.00458773   .00508829 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0077758    .011157  -.6969453    .485837  -.0341914   .0186398 
+      Tm5 |  .0032783    .004799   .6831253   .4945277  -.0080838   .0146404 
+      Tm4 |  .0078161   .0037202    2.10099   .0356418  -.0009919   .0166241 
+      Tm3 |  .0034476   .0023408   1.472835   .1407956  -.0020945   .0089898 
+      Tm2 |  .0049545   .0027404   1.807931   .0706172  -.0015338   .0114427 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0004819   .0024505   .1966633    .844091    -.00532   .0062838 
+      Tp1 |  -.006773     .00503    -1.3465   .1781413  -.0186822   .0051363 
+      Tp2 | -.0074166   .0088783  -.8353592   .4035155  -.0284371   .0136039 
+      Tp3 | -.0127753   .0137181  -.9312754   .3517111  -.0452546    .019704 
+ Post_avg | -.0066207   .0065776  -1.006564   .3141441  -.0195125    .006271 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    7.80
+         Prob > chi2 =    0.1676
+
+***** US-born HS-: agriculture, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00132613   .00134856           5           5          45          45 
+      2008        2006          -2  -.00094862   .00085775           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0  -.00167238    .0009699           5           5          45          45 
+      2008        2009           1  -.00086406   .00080776           5           5          35          35 
+      2008        2010           2  -.00183123   .00166533           5           5          15          15 
+      2008        2011           3  -.00884059   .00268435           5           5           7           7 
+      2009        2005          -4    -.001281   .00104467          10          10          35          35 
+      2009        2006          -3  -.00107308   .00097517          10          10          35          35 
+      2009        2007          -2  -.00008066   .00079976          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0   .00117144   .00082478          10          10          35          35 
+      2009        2010           1  -.00123683   .00104946          10          10          15          15 
+      2009        2011           2  -.00381014   .00397368          10          10           7           7 
+      2010        2005          -5   .00316629    .0020793          20          20          15          15 
+      2010        2006          -4   .00235447   .00134347          20          20          15          15 
+      2010        2007          -3   .00244449   .00152085          20          20          15          15 
+      2010        2008          -2   .00198497    .0011879          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0   .00041754   .00150994          20          20          15          15 
+      2010        2011           1    .0001948   .00237886          20          20           7           7 
+      2011        2005          -6   .00354202   .00288099           8           8           7           7 
+      2011        2006          -5   -.0021589   .00478903           8           8           7           7 
+      2011        2007          -4   .00219198   .00302887           8           8           7           7 
+      2011        2008          -3  -.00108291   .00188623           8           8           7           7 
+      2011        2009          -2  -.00332739   .00316883           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0  -.00492456   .00251662           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.02641
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00182652   .00107028  -.00182652   .00107028 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |   .003542   .0030342   1.167375    .243059   -.004149   .0112331 
+      Tm5 |  .0011543   .0021409   .5391623   .5897749  -.0042724    .006581 
+      Tm4 |  .0007343   .0010885    .674602   .4999286  -.0020248   .0034934 
+      Tm3 | -.0001478   .0007816  -.1890688   .8500389  -.0021291   .0018335 
+      Tm2 | -.0002337   .0007484  -.3122867   .7548226  -.0021309   .0016634 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0006562   .0008161  -.8040846   .4213481  -.0027248   .0014124 
+      Tp1 | -.0006646   .0009911  -.6705593   .5025013  -.0031768   .0018476 
+      Tp2 | -.0030706   .0025111  -1.222801   .2214047  -.0094359   .0032946 
+      Tp3 | -.0088406    .002641  -3.347488   .0008155  -.0155349  -.0021463 
+ Post_avg |  -.003308   .0014421  -2.293859   .0217986  -.0061345  -.0004815 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    3.09
+         Prob > chi2 =    0.6868
+
+***** US-born HS-: food service, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00201194   .00257321           5           5          45          45 
+      2008        2006          -2  -.00098599   .00337009           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0  -.00213148   .00271951           5           5          45          45 
+      2008        2009           1  -.00192412   .00290533           5           5          35          35 
+      2008        2010           2   .00156095   .00286973           5           5          15          15 
+      2008        2011           3   .00509149   .00441502           5           5           7           7 
+      2009        2005          -4  -.00203545   .00154202          10          10          35          35 
+      2009        2006          -3   .00047544   .00150398          10          10          35          35 
+      2009        2007          -2   .00177647   .00130276          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0  -.00255566   .00186564          10          10          35          35 
+      2009        2010           1   .00063273   .00160096          10          10          15          15 
+      2009        2011           2   .00500051   .00245339          10          10           7           7 
+      2010        2005          -5  -.00309225   .00258474          20          20          15          15 
+      2010        2006          -4  -.00050982   .00205878          20          20          15          15 
+      2010        2007          -3   .00050635   .00189303          20          20          15          15 
+      2010        2008          -2   .00158205   .00177486          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0   .00107058   .00178385          20          20          15          15 
+      2010        2011           1  -.00172559   .00494754          20          20           7           7 
+      2011        2005          -6    .0058256   .00285598           8           8           7           7 
+      2011        2006          -5   -.0012767   .00291129           8           8           7           7 
+      2011        2007          -4  -.00471017   .00317172           8           8           7           7 
+      2011        2008          -3  -.00001751   .00243987           8           8           7           7 
+      2011        2009          -2   .00685252   .00318821           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0   .00749687   .00458651           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00006
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .   .00103719   .00165467   .00103719   .00165467 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0058256   .0029938   1.945871   .0516702  -.0014975   .0131487 
+      Tm5 | -.0024063   .0020074   -1.19873    .230633  -.0073164   .0025039 
+      Tm4 | -.0020701   .0013525  -1.530558   .1258786  -.0053784   .0012382 
+      Tm3 | -.0001129   .0009216  -.1225215    .902486  -.0023672   .0021414 
+      Tm2 |    .00201   .0013031   1.542543   .1229418  -.0011774   .0051974 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  .0002408   .0015932   .1511342   .8798698  -.0036563   .0041379 
+      Tp1 | -.0007927   .0018353  -.4319261   .6657951   -.005282   .0036966 
+      Tp2 |  .0037152   .0018073   2.055653    .039816  -.0007056   .0081359 
+      Tp3 |  .0050915   .0046771    1.08859   .2763347  -.0063491   .0165321 
+ Post_avg |  .0020637    .002277   .9063165   .3647684  -.0023992   .0065265 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =   10.90
+         Prob > chi2 =    0.0535
+(357 observations deleted)
+  357
+
+Panel variable: statefip (strongly balanced)
+ Time variable: year, 2005 to 2011
+         Delta: 1 unit
+
+***** US-born college+: employed *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00182426   .00246842           5           5          46          46 
+      2008        2006          -2  -.00335761   .00199374           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0   .00306273   .00196103           5           5          46          46 
+      2008        2009           1   .00458709   .00441677           5           5          36          36 
+      2008        2010           2   .00206069    .0049896           5           5          16          16 
+      2008        2011           3  -.00483617   .00964157           5           5           8           8 
+      2009        2005          -4   .00076619   .00303068          10          10          36          36 
+      2009        2006          -3   .00388625   .00285627          10          10          36          36 
+      2009        2007          -2  -.00126929   .00226176          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0  -.00542369    .0041722          10          10          36          36 
+      2009        2010           1   -.0128193   .00404588          10          10          16          16 
+      2009        2011           2   -.0195764   .00964458          10          10           8           8 
+      2010        2005          -5   .00753717   .00444701          20          20          16          16 
+      2010        2006          -4   .00807255   .00415127          20          20          16          16 
+      2010        2007          -3   .00555678   .00356086          20          20          16          16 
+      2010        2008          -2   .00616477   .00384562          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0   .00166034   .00364194          20          20          16          16 
+      2010        2011           1   .00270337    .0117476          20          20           8           8 
+      2011        2005          -6  -.00076472   .00473345           8           8           8           8 
+      2011        2006          -5   .00675145   .00524759           8           8           8           8 
+      2011        2007          -4   .00802612   .00492968           8           8           8           8 
+      2011        2008          -3   .00659317   .00539967           8           8           8           8 
+      2011        2009          -2   .00210883   .00625181           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0  -.00127364    .0071861           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.00809
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00474793   .00438335  -.00474793   .00438335 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0007647   .0048361  -.1581269   .8743568  -.0125141   .0109847 
+      Tm5 |  .0071996   .0035588   2.023033   .0430698  -.0014466   .0158457 
+      Tm4 |   .004623   .0022381   2.065617   .0388646  -.0008144   .0100605 
+      Tm3 |  .0036117   .0018089   1.996627   .0458657  -.0007831   .0080065 
+      Tm2 |  .0007018   .0016041   .4375334   .6617246  -.0031953    .004599 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  -.001238   .0025296  -.4893992   .6245591  -.0073837   .0049078 
+      Tp1 | -.0039267   .0052787  -.7438735    .456953  -.0167515   .0088981 
+      Tp2 | -.0119437   .0072696  -1.642971   .1003889  -.0296052   .0057178 
+      Tp3 | -.0048362   .0096872   -.499231   .6176167  -.0283715   .0186991 
+ Post_avg | -.0054861   .0053809  -1.019551   .3079415  -.0160326   .0050603 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    8.59
+         Prob > chi2 =    0.1267
+
+***** US-born college+: construction *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00075975   .00168917           5           5          46          46 
+      2008        2006          -2   .00140645   .00208552           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0   .00293278   .00184705           5           5          46          46 
+      2008        2009           1   .00358962   .00295657           5           5          36          36 
+      2008        2010           2   .00149733   .00487989           5           5          16          16 
+      2008        2011           3    .0035176    .0052955           5           5           8           8 
+      2009        2005          -4   .00156348   .00243011          10          10          36          36 
+      2009        2006          -3    .0006492    .0025753          10          10          36          36 
+      2009        2007          -2   .00152171   .00227539          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0  -.00281642   .00156091          10          10          36          36 
+      2009        2010           1  -.00308986   .00255181          10          10          16          16 
+      2009        2011           2  -.00767184   .00175461          10          10           8           8 
+      2010        2005          -5  -.00301122   .00235741          20          20          16          16 
+      2010        2006          -4  -.00132677   .00253682          20          20          16          16 
+      2010        2007          -3  -.00118851   .00294263          20          20          16          16 
+      2010        2008          -2   .00020799   .00222094          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0  -.00159415    .0023511          20          20          16          16 
+      2010        2011           1  -.00254121   .00353236          20          20           8           8 
+      2011        2005          -6   .00179853   .00421929           8           8           8           8 
+      2011        2006          -5    .0002559   .00567553           8           8           8           8 
+      2011        2007          -4  -.00308445   .00543098           8           8           8           8 
+      2011        2008          -3   .00616917   .00438443           8           8           8           8 
+      2011        2009          -2  -.00049042   .00375645           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0  -.00012658   .00361808           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.15296
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00144016   .00198084  -.00144016   .00198084 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0017985   .0046047   .3905881   .6961017  -.0094186   .0130156 
+      Tm5 | -.0016074   .0022421  -.7169088   .4734304  -.0070692   .0038545 
+      Tm4 | -.0003662    .001965  -.1863343   .8521826   -.005153   .0044207 
+      Tm3 |  .0012294   .0014373   .8553774   .3923422  -.0022718   .0047306 
+      Tm2 |  .0008184   .0012144   .6738917   .5003802  -.0021399   .0037766 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0008621   .0012111  -.7118879   .4765342  -.0038123    .002088 
+      Tp1 | -.0012638   .0019966  -.6330078   .5267286  -.0061276   .0035999 
+      Tp2 | -.0044373   .0028596   -1.55173   .1207269  -.0114033   .0025287 
+      Tp3 |  .0035176   .0052849   .6655975   .5056684  -.0093565   .0163917 
+ Post_avg | -.0007614   .0023001  -.3310395   .7406146  -.0052695   .0037467 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    6.26
+         Prob > chi2 =    0.2814
+
+***** US-born college+: agriculture *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00103039   .00067316           5           5          46          46 
+      2008        2006          -2   .00097999   .00035071           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0   .00118686   .00040062           5           5          46          46 
+      2008        2009           1   .00085841   .00043924           5           5          36          36 
+      2008        2010           2  -.00005082   .00068859           5           5          16          16 
+      2008        2011           3   -.0025514   .00165382           5           5           8           8 
+      2009        2005          -4   .00011849   .00069149          10          10          36          36 
+      2009        2006          -3  -.00054232   .00042168          10          10          36          36 
+      2009        2007          -2  -.00005496   .00059607          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0   .00057433   .00048685          10          10          36          36 
+      2009        2010           1  -.00050965   .00076641          10          10          16          16 
+      2009        2011           2  -.00083867   .00177898          10          10           8           8 
+      2010        2005          -5   -.0001071   .00070592          20          20          16          16 
+      2010        2006          -4   .00098283   .00064228          20          20          16          16 
+      2010        2007          -3   .00115113   .00083327          20          20          16          16 
+      2010        2008          -2   .00062208   .00076236          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0  -.00041568   .00081492          20          20          16          16 
+      2010        2011           1  -.00194795   .00165484          20          20           8           8 
+      2011        2005          -6   .00022549   .00137212           8           8           8           8 
+      2011        2006          -5  -.00013325   .00117913           8           8           8           8 
+      2011        2007          -4   .00147002    .0009176           8           8           8           8 
+      2011        2008          -3   -.0022046   .00151954           8           8           8           8 
+      2011        2009          -2    .0001682   .00097038           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0  -.00201181   .00141985           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.00026
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00051333   .00056726  -.00051333   .00056726 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0002255   .0014888   .1514559   .8796161  -.0033927   .0038436 
+      Tm5 | -.0001183   .0006546  -.1807703   .8565479  -.0017092   .0014725 
+      Tm4 |  .0006868   .0004176   1.644554   .1000618  -.0003281   .0017017 
+      Tm3 | -.0001153   .0004649  -.2479558   .8041686   -.001245   .0010145 
+      Tm2 |  .0003594    .000371   .9685791   .3327552  -.0005423   .0012611 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -6.57e-06    .000453   -.014505   .9884271  -.0011074   .0010943 
+      Tp1 | -.0005905    .000614  -.9617673   .3361665  -.0020827   .0009016 
+      Tp2 | -.0005607   .0011936  -.4697829   .6385101  -.0034615     .00234 
+      Tp3 | -.0025514   .0016054  -1.589264   .1120008  -.0064528     .00135 
+ Post_avg | -.0009273   .0008177  -1.134057   .2567708    -.00253   .0006753 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    4.09
+         Prob > chi2 =    0.5363
+
+***** US-born college+: food service *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00098241   .00174321           5           5          46          46 
+      2008        2006          -2  -.00054087   .00114436           5           5          46          46 
+      2008        2007          -1           0           .           5           5          46          46 
+      2008        2008           0  -.00024403   .00198482           5           5          46          46 
+      2008        2009           1  -.00076936   .00223132           5           5          36          36 
+      2008        2010           2  -.00077291   .00213906           5           5          16          16 
+      2008        2011           3  -.00070322   .00177448           5           5           8           8 
+      2009        2005          -4  -.00363562   .00135389          10          10          36          36 
+      2009        2006          -3  -.00106582   .00138553          10          10          36          36 
+      2009        2007          -2  -.00115306   .00129826          10          10          36          36 
+      2009        2008          -1           0           .          10          10          36          36 
+      2009        2009           0  -.00224361   .00166628          10          10          36          36 
+      2009        2010           1  -.00219552   .00203557          10          10          16          16 
+      2009        2011           2   .00239391   .00201913          10          10           8           8 
+      2010        2005          -5   .00065926   .00208366          20          20          16          16 
+      2010        2006          -4  -.00067129   .00203108          20          20          16          16 
+      2010        2007          -3  -.00074634   .00182631          20          20          16          16 
+      2010        2008          -2   .00030954   .00167933          20          20          16          16 
+      2010        2009          -1           0           .          20          20          16          16 
+      2010        2010           0   .00036013   .00201451          20          20          16          16 
+      2010        2011           1   .00169178   .00275663          20          20           8           8 
+      2011        2005          -6  -.00171242   .00318387           8           8           8           8 
+      2011        2006          -5  -.00568858   .00241786           8           8           8           8 
+      2011        2007          -4   .00092133   .00209411           8           8           8           8 
+      2011        2008          -3  -.00405587   .00240488           8           8           8           8 
+      2011        2009          -2  -.00123869   .00260864           8           8           8           8 
+      2011        2010          -1           0           .           8           8           8           8 
+      2011        2011           0  -.00022729   .00237653           8           8           8           8 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00031613   .00099603  -.00031613   .00099603 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (51 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0017124    .003107  -.5511388   .5815385  -.0094099    .005985 
+      Tm5 | -.0020683   .0019667  -1.051652   .2929593  -.0069406   .0028041 
+      Tm4 | -.0017043   .0011752  -1.450205   .1470013  -.0046158   .0012072 
+      Tm3 | -.0011121   .0010353  -1.074153   .2827539  -.0036771   .0014529 
+      Tm2 | -.0006922   .0009238  -.7492866   .4536845  -.0029808   .0015964 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0008449    .001128  -.7489744   .4538726  -.0036395   .0019497 
+      Tp1 | -.0006997   .0013196  -.5302197   .5959596  -.0039689   .0025695 
+      Tp2 |  .0012768   .0014994   .8515213   .3944798  -.0024379   .0049914 
+      Tp3 | -.0007032   .0016673  -.4217775   .6731874  -.0048337   .0034273 
+ Post_avg | -.0002427    .001137  -.2134933   .8309422  -.0024713   .0019858 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    3.41
+         Prob > chi2 =    0.6369
+(7 observations deleted)
+
+***** US-born college+: employed, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3  -.00162549   .00269915           5           5          45          45 
+      2008        2006          -2  -.00341697   .00202657           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0     .003126   .00180238           5           5          45          45 
+      2008        2009           1   .00520506   .00427889           5           5          35          35 
+      2008        2010           2   .00191541   .00492202           5           5          15          15 
+      2008        2011           3   -.0145412   .00697617           5           5           7           7 
+      2009        2005          -4   .00103096   .00291903          10          10          35          35 
+      2009        2006          -3   .00376899   .00286533          10          10          35          35 
+      2009        2007          -2   -.0014173   .00245969          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0  -.00495373   .00441788          10          10          35          35 
+      2009        2010           1   -.0133075   .00411086          10          10          15          15 
+      2009        2011           2   -.0303456   .00470775          10          10           7           7 
+      2010        2005          -5   .00758186   .00434659          20          20          15          15 
+      2010        2006          -4   .00736277   .00426604          20          20          15          15 
+      2010        2007          -3   .00462749   .00364481          20          20          15          15 
+      2010        2008          -2   .00557838   .00392258          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0   .00058576   .00371302          20          20          15          15 
+      2010        2011           1  -.00896253   .00963314          20          20           7           7 
+      2011        2005          -6   .00448443   .00291144           8           8           7           7 
+      2011        2006          -5    .0116394   .00800625           8           8           7           7 
+      2011        2007          -4     .012395   .00628085           8           8           7           7 
+      2011        2008          -3    .0120262   .00606771           8           8           7           7 
+      2011        2009          -2   .00843863   .00425646           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0  -.00660974   .00740963           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00158
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00856803   .00384259  -.00856803   .00384259 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0044844    .003126   1.434564   .1514114  -.0033283   .0122971 
+      Tm5 |  .0093253   .0045052   2.069895   .0384622  -.0019345   .0205851 
+      Tm4 |  .0055271   .0024913   2.218583   .0265151  -.0006993   .0117534 
+      Tm3 |  .0043685   .0018062   2.418595   .0155806  -.0001457   .0088828 
+      Tm2 |  .0016391   .0018178   .9016984   .3672171  -.0029041   .0061824 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0022731   .0025441  -.8934725   .3716042  -.0086314   .0040853 
+      Tp1 | -.0074181   .0042636  -1.739856   .0818842  -.0180741   .0032379 
+      Tp2 | -.0189651   .0072583  -2.612876   .0089784  -.0371057  -.0008246 
+      Tp3 | -.0145412   .0069505  -2.092099   .0364297  -.0319125   .0028301 
+ Post_avg | -.0107994   .0045034  -2.398025   .0164838   -.019626  -.0019728 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    8.09
+         Prob > chi2 =    0.1511
+
+***** US-born college+: construction, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00068398   .00170774           5           5          45          45 
+      2008        2006          -2     .001419   .00207789           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0   .00289899   .00191763           5           5          45          45 
+      2008        2009           1   .00353272   .00307173           5           5          35          35 
+      2008        2010           2   .00167801   .00504733           5           5          15          15 
+      2008        2011           3   .00826092    .0041746           5           5           7           7 
+      2009        2005          -4   .00152957   .00254924          10          10          35          35 
+      2009        2006          -3   .00075012   .00259185          10          10          35          35 
+      2009        2007          -2   .00162331   .00244657          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0  -.00277173   .00159316          10          10          35          35 
+      2009        2010           1  -.00278637   .00276518          10          10          15          15 
+      2009        2011           2  -.00651413   .00233953          10          10           7           7 
+      2010        2005          -5  -.00336016   .00238645          20          20          15          15 
+      2010        2006          -4  -.00129319   .00239976          20          20          15          15 
+      2010        2007          -3  -.00114496   .00273626          20          20          15          15 
+      2010        2008          -2   .00012874   .00230625          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0  -.00136991   .00260701          20          20          15          15 
+      2010        2011           1   .00124263   .00224655          20          20           7           7 
+      2011        2005          -6  -.00025109   .00464709           8           8           7           7 
+      2011        2006          -5  -.00058127   .00824231           8           8           7           7 
+      2011        2007          -4  -.00538768   .00676528           8           8           7           7 
+      2011        2008          -3   .00745156   .00576046           8           8           7           7 
+      2011        2009          -2  -.00183416    .0050986           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0   .00231352   .00578635           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00215
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00030427   .00195923  -.00030427   .00195923 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0002511   .0047224  -.0531714   .9575954  -.0118572    .011355 
+      Tm5 | -.0021661   .0033525  -.6461297   .5181953  -.0104054   .0060732 
+      Tm4 | -.0008958   .0022445  -.3991274   .6897993   -.006412   .0046204 
+      Tm3 |  .0014943   .0016415   .9103205   .3626535  -.0025401   .0055287 
+      Tm2 |  .0005967   .0013586   .4392028   .6605146  -.0027423   .0039358 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0003568   .0012623  -.2826164   .7774709  -.0034592   .0027457 
+      Tp1 | -.0000293   .0017914  -.0163289    .986972  -.0044321   .0043735 
+      Tp2 | -.0036242   .0029138  -1.243809     .21357  -.0107855    .003537 
+      Tp3 |  .0082609   .0041434   1.993731   .0461815  -.0019224   .0184442 
+ Post_avg |  .0010627   .0021733   .4889747   .6248596  -.0031968   .0053222 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    4.82
+         Prob > chi2 =    0.4377
+
+***** US-born college+: agriculture, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00111424   .00063211           5           5          45          45 
+      2008        2006          -2   .00098031   .00035117           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0   .00126173   .00038764           5           5          45          45 
+      2008        2009           1   .00094468   .00045773           5           5          35          35 
+      2008        2010           2   .00002941    .0007154           5           5          15          15 
+      2008        2011           3  -.00440335   .00104328           5           5           7           7 
+      2009        2005          -4   .00013786   .00073509          10          10          35          35 
+      2009        2006          -3  -.00069123   .00043287          10          10          35          35 
+      2009        2007          -2  -.00019141   .00058083          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0   .00052415   .00053752          10          10          35          35 
+      2009        2010           1  -.00067793   .00079836          10          10          15          15 
+      2009        2011           2  -.00226548   .00160536          10          10           7           7 
+      2010        2005          -5   .00002965   .00075685          20          20          15          15 
+      2010        2006          -4   .00084027   .00066865          20          20          15          15 
+      2010        2007          -3   .00104469   .00091273          20          20          15          15 
+      2010        2008          -2   .00076416   .00079602          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0  -.00044189   .00081652          20          20          15          15 
+      2010        2011           1  -.00374126   .00123448          20          20           7           7 
+      2011        2005          -6   .00114258   .00142477           8           8           7           7 
+      2011        2006          -5   -.0007755   .00134393           8           8           7           7 
+      2011        2007          -4   .00173602   .00087525           8           8           7           7 
+      2011        2008          -3  -.00236375   .00228578           8           8           7           7 
+      2011        2009          -2   .00037556   .00108735           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0  -.00359777   .00094404           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00115491   .00034673  -.00115491   .00034673 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 |  .0011426   .0013909     .82148   .4113729  -.0022867   .0045719 
+      Tm5 | -.0003163   .0007591  -.4166867   .6769076  -.0021879   .0015553 
+      Tm4 |  .0007134   .0004163   1.713672   .0865889   -.000313   .0017398 
+      Tm3 | -.0002083   .0005951  -.3500494   .7263016  -.0016755   .0012589 
+      Tm2 |    .00038   .0004208   .9029886   .3665319  -.0006576   .0014176 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 | -.0003034   .0004718  -.6431715   .5201128  -.0014667   .0008598 
+      Tp1 | -.0011721   .0005568  -2.104953   .0352954  -.0025449   .0002008 
+      Tp2 | -.0014559   .0011593  -1.255875   .2091613  -.0043142   .0014024 
+      Tp3 | -.0044033   .0010363  -4.249155   .0000215  -.0069584  -.0018483 
+ Post_avg | -.0018337   .0003912  -4.687745   2.76e-06  -.0026004   -.001067 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    5.70
+         Prob > chi2 =    0.3363
+
+***** US-born college+: food service, no NJ *****
+
+Group-time average treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+     group        time  event_time         att          se   n_treat_t  n_treat_~e  n_contro~t  n_contro~e 
+----------------------------------------------------------------------------------------------------------
+      2008        2005          -3   .00085928   .00172008           5           5          45          45 
+      2008        2006          -2  -.00052462   .00109362           5           5          45          45 
+      2008        2007          -1           0           .           5           5          45          45 
+      2008        2008           0  -.00019097   .00191362           5           5          45          45 
+      2008        2009           1   -.0005922   .00230689           5           5          35          35 
+      2008        2010           2  -.00092253   .00223788           5           5          15          15 
+      2008        2011           3  -.00168764   .00211215           5           5           7           7 
+      2009        2005          -4  -.00405043   .00123084          10          10          35          35 
+      2009        2006          -3  -.00116066   .00135409          10          10          35          35 
+      2009        2007          -2  -.00127954   .00132508          10          10          35          35 
+      2009        2008          -1           0           .          10          10          35          35 
+      2009        2009           0  -.00219292   .00169746          10          10          35          35 
+      2009        2010           1  -.00267145   .00198593          10          10          15          15 
+      2009        2011           2   .00203684   .00283748          10          10           7           7 
+      2010        2005          -5  -.00025961   .00189225          20          20          15          15 
+      2010        2006          -4  -.00101301   .00219698          20          20          15          15 
+      2010        2007          -3  -.00115794   .00182269          20          20          15          15 
+      2010        2008          -2   .00022424   .00173452          20          20          15          15 
+      2010        2009          -1           0           .          20          20          15          15 
+      2010        2010           0   -.0002011   .00191498          20          20          15          15 
+      2010        2011           1  -.00037033   .00312487          20          20           7           7 
+      2011        2005          -6  -.00427776   .00273826           8           8           7           7 
+      2011        2006          -5  -.00717275   .00282037           8           8           7           7 
+      2011        2007          -4   .00208755   .00316266           8           8           7           7 
+      2011        2008          -3  -.00351699   .00364957           8           8           7           7 
+      2011        2009          -2   .00100522   .00271694           8           8           7           7 
+      2011        2010          -1           0           .           8           8           7           7 
+      2011        2011           0  -.00004549   .00377277           8           8           7           7 
+P-value for pre-test of parallel trends assumption:  0.00000
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% pointwise ban
+> ds
+
+       egt         att          se  overall_~t  overall_se 
+----------------------------------------------------------
+         .  -.00072926   .00113192  -.00072926   .00113192 
+
+Aggregated treatment effects
+Std. errors: multiplier bootstrap, 1000 reps, rseed(12345); clustered on statefip (50 clusters); 95% simultaneous 
+> bands
+
+          |         b         se          z     pvalue         ll         ul 
+----------+-----------------------------------------------------------------
+      Tm6 | -.0042778   .0025435  -1.681843   .0925994  -.0104352   .0018797 
+      Tm5 | -.0032301   .0018803  -1.717802   .0858328  -.0077821    .001322 
+      Tm4 | -.0017375   .0014715  -1.180782   .2376894  -.0052997   .0018247 
+      Tm3 | -.0011741   .0011369  -1.032778    .301708  -.0039263   .0015781 
+      Tm2 | -.0003506   .0009767  -.3589441   .7196369  -.0027151   .0020139 
+      Tm1 |         0          .          .          .          .          . 
+      Tp0 |  -.000917   .0011768  -.7792085   .4358569  -.0037659   .0019319 
+      Tp1 | -.0014781   .0011939  -1.238073   .2156891  -.0043683   .0014121 
+      Tp2 |  .0009929   .0019241   .5160334   .6058311  -.0036651   .0056508 
+      Tp3 | -.0016876   .0021258  -.7938714   .4272703   -.006834   .0034587 
+ Post_avg | -.0007725   .0012481  -.6189303   .5359623  -.0032186   .0016737 
+Post_avg is the overall summary effect: its interval is pointwise, while the event-time effects use the simultaneo
+> us band.
+
+ ( 1)  Tm6 = 0
+ ( 2)  Tm5 = 0
+ ( 3)  Tm4 = 0
+ ( 4)  Tm3 = 0
+ ( 5)  Tm2 = 0
+
+           chi2(  5) =    4.52
+         Prob > chi2 =    0.4770
+
+. 
+. 
+. * C. Synthetic controls for big early-adopter states
+. 
+. 
+. * Flipped version: take a big state that started early. The 2011 states switch on in 2011, so the "after" years 
+> stop at 2010.
+. *   Texas (2008): fit 2005-2007, after 2008-2010
+. *   California, Illinois (2009): fit 2005-2008, after 2009-2010
+. * Outcome: employment of the likely-undocumented men (same group as section 5 of final_analysis.do).
+. * (I also tried NC and FL but couldn't get a decent pre-period fit, and I left out Arizona because of its own la
+> ws in 2008 and 2010.)
+. 
+. use year statefip gq perwt sex age bpl yrimmig citizen educd empstat ///
+>         using "data/usa_00003.dta" ///
+>         if sex == 1 & inrange(age, 20, 64) & inrange(year, 2005, 2010), clear
+
+. keep if inlist(gq, 1, 2, 5)
+(174,276 observations deleted)
+
+. gen employed = (empstat == 1) if inlist(empstat, 1, 2, 3)
+
+. gen prx = citizen == 3 & inlist(bpl, 200, 210) & yrimmig >= 1982 & inrange(educd, 2, 64)
+
+. gen cit = inlist(citizen, 0, 1, 2)
+
+. gen one = 1
+
+. 
+. tempfile sy2
+
+. preserve
+
+. keep if cit
+(401,264 observations deleted)
+
+. collapse (mean) emp_cit = employed [pw = perwt], by(statefip year)
+
+. save `sy2'
+file /var/folders/pd/ny30rmd10nd2qq7c7wr3cl400000gp/T//S_27377.000002 saved as .dta format
+
+. restore
+
+. keep if prx
+(4,794,444 observations deleted)
+
+. collapse (mean) emp_prx = employed (rawsum) n_prx = one [pw = perwt], ///
+>         by(statefip year)
+
+. merge 1:1 statefip year using `sy2', nogenerate
+(label STATEFIP already defined)
+(label YEAR already defined)
+
+    Result                      Number of obs
+    -----------------------------------------
+    Not matched                            10
+        from master                         0  
+        from using                         10  
+
+    Matched                               296  
+    -----------------------------------------
+
+. merge 1:1 statefip year using "data/secure_communities_state_year_2000_2020.dta", ///
+>         keep(match) nogenerate
+(variable statefip was byte, now long to accommodate using data's values)
+(variable year was int, now long to accommodate using data's values)
+
+    Result                      Number of obs
+    -----------------------------------------
+    Not matched                             0
+    Matched                               306  
+    -----------------------------------------
+
+. bysort statefip: egen avg_n_prx = mean(n_prx)
+
+. xtset statefip year
+
+Panel variable: statefip (strongly balanced)
+ Time variable: year, 2005 to 2010
+         Delta: 1 unit
+
+. 
+. * donors: no program through 2010 and at least 50 of these men a year
+. bysort statefip: egen anymiss = max(missing(emp_prx))
+
+. levelsof statefip if sc_first_year >= 2011 & avg_n_prx >= 50 & anymiss == 0, ///
+>         local(donors)
+1 8 18 27 34 36 53 55
+
+. levelsof state if sc_first_year >= 2011 & avg_n_prx >= 50 & anymiss == 0, clean
+Alabama Colorado Indiana Minnesota New Jersey New York Washington Wisconsin
+
+. 
+. capture program drop dosynth
+
+. program define dosynth, rclass
+  1.         syntax , unit(integer) tr(integer) donors(numlist) [last(integer 2010) keep(string)]
+  2.         local pre = `tr' - 1
+  3.         local preds
+  4.         forvalues t = 2005/`pre' {
+  5.                 local preds `preds' emp_prx(`t')
+  6.         }
+  7.         if "`keep'" == "" local keep "`c(tmpdir)'/synth_tmp.dta"
+  8.         quietly synth emp_prx `preds' emp_cit, trunit(`unit') trperiod(`tr') ///
+>                 counit(`donors') xperiod(2005(1)`pre') mspeperiod(2005(1)`pre') ///
+>                 resultsperiod(2005(1)`last') keep("`keep'") replace
+  9.         matrix W = e(W_weights)
+ 10.         preserve
+ 11.         use "`keep'", clear
+ 12.         keep if !missing(_time)
+ 13.         gen d  = _Y_treated - _Y_synthetic
+ 14.         gen d2 = d^2
+ 15.         quietly summarize d2 if _time < `tr'
+ 16.         return scalar pre = sqrt(r(mean))
+ 17.         quietly summarize d2 if inrange(_time, `tr', `last')
+ 18.         return scalar post = sqrt(r(mean))
+ 19.         quietly summarize d if inrange(_time, `tr', `last')
+ 20.         return scalar avgpost = r(mean)
+ 21.         restore
+ 22. end
+
+. 
+. tempname sr
+
+. postfile `sr' str15 kind statefip trperiod pre post avgpost ///
+>         using "output/synth_early.dta", replace
+
+. 
+. * the real ones, plus a fake start one year early (should show nothing)
+. foreach u in 48 6 17 {
+  2.         local tr = cond(`u' == 48, 2008, 2009)
+  3.         dosynth, unit(`u') tr(`tr') donors(`donors') keep("output/synth_early_`u'.dta")
+  4.         post `sr' ("real") (`u') (`tr') (r(pre)) (r(post)) (r(avgpost))
+  5.         display _newline "state `u': pre RMSPE " %6.4f r(pre) ", avg gap after " %7.4f r(avgpost)
+  6.         matrix list W
+  7.         local fake = `tr' - 1
+  8.         dosynth, unit(`u') tr(`fake') donors(`donors') last(`fake')
+  9.         post `sr' ("time placebo") (`u') (`fake') (r(pre)) (r(post)) (r(avgpost))
+ 10. }
+(2 observations deleted)
+
+state 48: pre RMSPE 0.0017, avg gap after -0.0017
+
+W[8,2]
+            _Co_Number   _W_Weight
+   alabama           1           0
+  colorado           8        .192
+   indiana          18           0
+ minnesota          27           0
+ newjersey          34           0
+   newyork          36        .808
+washington          53           0
+ wisconsin          55           0
+(5 observations deleted)
+(2 observations deleted)
+
+state 6: pre RMSPE 0.0046, avg gap after -0.0008
+
+W[8,2]
+            _Co_Number   _W_Weight
+   alabama           1           0
+  colorado           8           0
+   indiana          18        .124
+ minnesota          27           0
+ newjersey          34           0
+   newyork          36           0
+washington          53        .743
+ wisconsin          55        .133
+(4 observations deleted)
+(2 observations deleted)
+
+state 17: pre RMSPE 0.0013, avg gap after -0.0191
+
+W[8,2]
+            _Co_Number   _W_Weight
+   alabama           1        .244
+  colorado           8           0
+   indiana          18           0
+ minnesota          27           0
+ newjersey          34           0
+   newyork          36        .655
+washington          53           0
+ wisconsin          55        .101
+(4 observations deleted)
+
+. 
+. * each donor pretending to be treated in 2008 and in 2009
+. foreach d of local donors {
+  2.         local others : list donors - d
+  3.         foreach tr in 2008 2009 {
+  4.                 dosynth, unit(`d') tr(`tr') donors(`others')
+  5.                 post `sr' ("space placebo") (`d') (`tr') (r(pre)) (r(post)) (r(avgpost))
+  6.         }
+  7. }
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+(1 observation deleted)
+
+. postclose `sr'
+
+. 
+. use "output/synth_early.dta", clear
+
+. gen ratio = post / pre
+
+. gen pval = .
+(22 missing values generated)
+
+. foreach u in 48 6 17 {
+  2.         quietly summarize ratio if kind == "real" & statefip == `u'
+  3.         local r = r(mean)
+  4.         quietly summarize trperiod if kind == "real" & statefip == `u'
+  5.         local t = r(mean)
+  6.         quietly count if kind == "space placebo" & trperiod == `t' & ratio >= `r'
+  7.         local k = r(N)
+  8.         quietly count if kind == "space placebo" & trperiod == `t'
+  9.         replace pval = (`k' + 1) / (r(N) + 1) if kind == "real" & statefip == `u'
+ 10. }
+(1 real change made)
+(1 real change made)
+(1 real change made)
+
+. format pre post avgpost ratio pval %7.4f
+
+. list kind statefip trperiod pre avgpost ratio pval if kind != "space placebo", noobs clean
+
+            kind   statefip   trperiod      pre   avgpost     ratio     pval  
+            real         48       2008   0.0017   -0.0017    8.9147   0.2222  
+    time placebo         48       2007   0.0000   -0.0252   2.2e+03        .  
+            real          6       2009   0.0046   -0.0008    0.7773   0.6667  
+    time placebo          6       2008   0.0013   -0.0272   20.9002        .  
+            real         17       2009   0.0013   -0.0191   15.4090   0.1111  
+    time placebo         17       2008   0.0015    0.0004    0.3018        .  
+
+. export delimited using "output/results_synth_early.csv", replace
+file output/results_synth_early.csv saved
+
+. 
+. * figure: three panels
+. local glist
+
+. foreach u in 48 6 17 {
+  2.         use "output/synth_early_`u'.dta", clear
+  3.         keep if !missing(_time)
+  4.         if `u' == 48 local nm "Texas (started 2008)"
+  5.         if `u' == 6  local nm "California (2009)"
+  6.         if `u' == 17 local nm "Illinois (2009)"
+  7.         local xl = cond(`u' == 48, 2008, 2009)
+  8.         twoway (line _Y_treated _time, lcolor(navy) lwidth(medthick)) ///
+>                 (line _Y_synthetic _time, lcolor(orange) lpattern(dash) lwidth(medthick)), ///
+>                 xline(`xl', lpattern(dash) lcolor(gs5) lwidth(medium)) ///
+>                 text(0.94 `xl' " SC starts", place(e) size(small)) ///
+>                 xlabel(2005 "05" 2006 "06" 2007 "07" 2008 "08" 2009 "09" 2010 "10") ///
+>                 ylabel(, format(%4.2f)) legend(off) xtitle("") ytitle("Share employed") ///
+>                 title("`nm'", size(medium)) name(g`u', replace) nodraw
+  9.         local glist `glist' g`u'
+ 10. }
+(2 observations deleted)
+(2 observations deleted)
+(2 observations deleted)
+
+. graph combine `glist', rows(1) ycommon xsize(9) ysize(3.5) name(fig4, replace) ///
+>         title("Likely-undocumented men vs synthetic twin") ///
+>         note("Solid = state, dashed orange = synthetic twin, dashed gray line = year SC starts in the state." //
+> /
+>         "Twins built from states without the program through 2010 (2011 and 2012 adopters).")
+
+. graph export "output/fig4_synth_tx_ca_il.png", replace width(2400)
+file /Users/santiagocampos-lopez/Desktop/RMDA III/Final Project/output/fig4_synth_tx_ca_il.png saved as PNG
+    format
+
+. 
+. * Results table (A and B)
+. 
+. 
+. postclose res
+
+. use "output/results_robustness.dta", clear
+
+. format att se %7.4f
+
+. format pretrend_p %5.3f
+
+. list label att se pretrend_p, noobs sep(0) abbreviate(20)
+
+  +--------------------------------------------------------------------------------------------------------+
+  |                                                                  label       att       se   pretrend_p |
+  |--------------------------------------------------------------------------------------------------------|
+  |                     Sector: construction, likely undoc., with controls    0.0058   0.0112        0.800 |
+  |                      Sector: agriculture, likely undoc., with controls   -0.0034   0.0113        0.515 |
+  |                    Sector: manufacturing, likely undoc., with controls    0.0036   0.0059        0.107 |
+  |     Sector: accommodation & food service, likely undoc., with controls   -0.0127   0.0109        0.176 |
+  |                    Sector: self-employed, likely undoc., with controls    0.0020   0.0054        0.283 |
+  |              Sector: construction, likely undoc., with controls, no NJ    0.0004   0.0158        0.500 |
+  |               Sector: agriculture, likely undoc., with controls, no NJ   -0.0275   0.0104        0.567 |
+  |             Sector: manufacturing, likely undoc., with controls, no NJ    0.0142   0.0112        0.387 |
+  | Sector: accommodation & food service, likely undoc., with controls, no   -0.0206   0.0120        0.036 |
+  |             Sector: self-employed, likely undoc., with controls, no NJ    0.0020   0.0079        0.323 |
+  |                                                  US-born HS-: employed   -0.0052   0.0056        0.003 |
+  |                                              US-born HS-: construction   -0.0042   0.0037        0.293 |
+  |                                               US-born HS-: agriculture   -0.0011   0.0010        0.508 |
+  |                                              US-born HS-: food service    0.0008   0.0013        0.064 |
+  |                                           US-born HS-: employed, no NJ   -0.0101   0.0055        0.003 |
+  |                                       US-born HS-: construction, no NJ   -0.0046   0.0051        0.168 |
+  |                                        US-born HS-: agriculture, no NJ   -0.0018   0.0011        0.687 |
+  |                                       US-born HS-: food service, no NJ    0.0010   0.0017        0.053 |
+  |                                             US-born college+: employed   -0.0047   0.0044        0.127 |
+  |                                         US-born college+: construction   -0.0014   0.0020        0.281 |
+  |                                          US-born college+: agriculture   -0.0005   0.0006        0.536 |
+  |                                         US-born college+: food service   -0.0003   0.0010        0.637 |
+  |                                      US-born college+: employed, no NJ   -0.0086   0.0038        0.151 |
+  |                                  US-born college+: construction, no NJ   -0.0003   0.0020        0.438 |
+  |                                   US-born college+: agriculture, no NJ   -0.0012   0.0003        0.336 |
+  |                                  US-born college+: food service, no NJ   -0.0007   0.0011        0.477 |
+  +--------------------------------------------------------------------------------------------------------+
+
+. export delimited using "output/results_robustness.csv", replace
+file output/results_robustness.csv saved
+
+. 
+. log close
+      name:  <unnamed>
+       log:  /Users/santiagocampos-lopez/Desktop/RMDA III/Final Project/robustness.log
+  log type:  text
+ closed on:  12 Dec 2026, 15:50:54
+------------------------------------------------------------------------------------------------------------------
